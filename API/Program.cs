@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Dot.Config;
 using Dot.Providers;
 using Dot.Services;
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -69,8 +71,21 @@ if (app.Environment.IsDevelopment())
 	});
 }
 
-app.UseHttpsRedirection();
 
+var proxyAddress = builder.Configuration["ReverseProxy:KnownProxy"];
+
+if (!string.IsNullOrWhiteSpace(proxyAddress))
+{
+	var forwardedHeaders = new ForwardedHeadersOptions
+	{
+		ForwardedHeaders = ForwardedHeaders.XForwardedProto
+	};
+
+	forwardedHeaders.KnownProxies.Add(IPAddress.Parse(proxyAddress));
+	app.UseForwardedHeaders(forwardedHeaders);
+}
+
+app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
