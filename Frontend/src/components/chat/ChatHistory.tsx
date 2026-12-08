@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { MessageSquare } from 'lucide-react'
 import { SessionExpiredError } from '../../services/api'
 import { listConversations } from '../../services/chatService'
 import type { ConversationSummary } from '../../types/chat'
@@ -48,16 +49,17 @@ export function ChatHistory({ activeId, replying, onOpen, onSessionExpired }: {
       )}
       {page && 'items' in page && (
         <>
-          {!page.items.length && <p className="text-sm">{offset ? 'No more chats.' : 'No saved chats yet.'}</p>}
+          {!page.items.length && <p className="chat-history-empty">{offset ? 'No more chats.' : 'Saved chats will appear here.'}</p>}
           <ul className="space-y-1">
             {page.items.map(({ id, firstPrompt }) => (
               <li key={id}>
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   aria-current={activeId === id ? 'true' : undefined}
-                  className="min-h-11 w-full min-w-0 justify-start aria-[current=true]:border-primary aria-[current=true]:bg-raised"
+                  className="chat-history-item min-h-11 w-full min-w-0 justify-start"
                   onClick={() => onOpen(id)}
                 >
+                  <MessageSquare aria-hidden="true" />
                   <span className="truncate">{firstPrompt || 'Untitled chat'}</span>
                 </Button>
               </li>

@@ -18,7 +18,7 @@ export function ChatHeader({ onReset, signingOut, historyOpen, onToggleHistory }
         <div className="brand"><span className="brand-mark" aria-hidden="true" />Popuq<span className="brand-period">.</span></div>
       </div>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" className="h-11" disabled={signingOut} onClick={onReset}><Plus aria-hidden="true" />New chat</Button>
+        <Button variant="outline" className="chat-new-button h-11" disabled={signingOut} onClick={onReset}><Plus aria-hidden="true" />New chat</Button>
       </div>
     </header>
   )

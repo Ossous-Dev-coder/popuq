@@ -31,7 +31,7 @@ export function ChatInput({
 
   useLayoutEffect(() => {
     const field = input.current
-    if (!field) return
+    if (!field || CSS.supports('field-sizing', 'content')) return
     field.style.height = 'auto'
     field.style.height = `${Math.min(field.scrollHeight, 144)}px`
   }, [value])
@@ -48,10 +48,10 @@ export function ChatInput({
   }
 
   function positionModelMenu(event: MouseEvent<HTMLButtonElement>) {
-    if (CSS.supports('position-area: top span-left') || !modelMenu.current) return
+    if (CSS.supports('position-area: top span-right') || !modelMenu.current) return
     const trigger = event.currentTarget.getBoundingClientRect()
     modelMenu.current.style.bottom = `${window.innerHeight - trigger.top + 8}px`
-    modelMenu.current.style.right = `${Math.max(12, window.innerWidth - trigger.right)}px`
+    modelMenu.current.style.setProperty('--model-trigger-left', `${trigger.left}px`)
   }
 
   function selectModel(id: string) {
@@ -64,7 +64,7 @@ export function ChatInput({
     <footer className="composer">
       <form className="composer-form" onSubmit={submit}>
         <label htmlFor="chat-input" className="sr-only">Message Popuq</label>
-        <textarea ref={input} id="chat-input" rows={1} value={value} placeholder="Message Popuq…"
+        <textarea ref={input} id="chat-input" name="message" rows={1} value={value} placeholder="Message Popuq…"
           onChange={(event) => onChange(event.target.value)} onKeyDown={handleKeyDown} aria-describedby="composer-hint"
           aria-invalid={tooLong || undefined} />
         <div className="composer-actions">
@@ -91,7 +91,7 @@ export function ChatInput({
             {!models.length && <option value="">Default model</option>}
             {models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
           </select>
-          <Button type="submit" size="icon" aria-label="Send message" title="Send message" disabled={blocked || !message || tooLong}>
+          <Button type="submit" size="icon" className="composer-send" aria-label="Send message" title="Send message" disabled={blocked || !message || tooLong}>
             <ArrowUp aria-hidden="true" />
           </Button>
         </div>
@@ -102,7 +102,7 @@ export function ChatInput({
         </p>
       )}
       <p id="composer-hint" className="composer-hint" aria-live="polite">
-        {tooLong ? 'Shorten your message to 12,000 characters or fewer.' : <>Enter to send <span aria-hidden="true">·</span> Shift + Enter for a new line</>}
+        {tooLong ? 'Shorten your message to 12,000 characters or fewer.' : <span className="composer-keyboard-hint">Enter to send <span aria-hidden="true">·</span> Shift + Enter for a new line</span>}
       </p>
     </footer>
   )

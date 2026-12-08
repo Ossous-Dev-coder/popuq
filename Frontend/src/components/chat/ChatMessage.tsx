@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Check, ChevronRight, Copy } from 'lucide-react'
 import Markdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
+import remarkGfm from 'remark-gfm'
 import type { ChatMessage as Message } from '../../types/chat'
+import { remarkChatTables } from '../../lib/remarkChatTables'
 import { Button } from '../ui/button'
 import { LoadingIndicator } from './LoadingIndicator'
 
@@ -44,8 +46,16 @@ export function ChatMessage({ message, streaming = false }: { message: Message; 
         )}
         {message.content && (
           <div className="markdown">
-            <Markdown skipHtml disallowedElements={['img']} rehypePlugins={[rehypeHighlight]}
-              components={{ pre: ({ children }) => <pre tabIndex={0} role="region" aria-label="Code block">{children}</pre> }}>
+            <Markdown skipHtml disallowedElements={['img']}
+              remarkPlugins={[remarkGfm, remarkChatTables]} rehypePlugins={[rehypeHighlight]}
+              components={{
+                pre: ({ children }) => <pre tabIndex={0} role="region" aria-label="Code block">{children}</pre>,
+                table: ({ children }) => (
+                  <div className="markdown-table-scroll" tabIndex={0} role="region" aria-label="Response table">
+                    <table>{children}</table>
+                  </div>
+                ),
+              }}>
               {message.content}
             </Markdown>
           </div>

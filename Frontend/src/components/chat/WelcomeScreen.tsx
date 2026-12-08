@@ -7,21 +7,21 @@ const suggestions = [
   { icon: Lightbulb, label: 'Brainstorm ideas', prompt: 'Suggest five small projects to practice backend development.' },
 ]
 
-export function WelcomeScreen({ onPrompt }: { onPrompt: (prompt: string) => void }) {
+export function WelcomeScreen({ onPrompt, disabled }: { onPrompt: (prompt: string) => void; disabled: boolean }) {
   return (
-    <section className="welcome">
-      <div className="hero-mark" aria-hidden="true" />
-      <h1>Start with a <em>thought.</em></h1>
-      <p>Ask Popuq to explain an idea, write a draft, or help you get unstuck.</p>
-      <div className="suggestions" aria-label="Suggested prompts">
+    <section className="welcome" aria-labelledby="chat-starter-heading">
+      <h1 id="chat-starter-heading">Try a prompt</h1>
+      <ul className="suggestions">
         {suggestions.map(({ icon: Icon, label, prompt }) => (
-          <button className="suggestion" type="button" key={label} onClick={() => onPrompt(prompt)}>
-            <span className="suggestion-icon"><Icon size={17} aria-hidden="true" /></span>
-            <span>{label}</span>
-            <ArrowUpRight className="suggestion-arrow" size={15} aria-hidden="true" />
-          </button>
+          <li key={label}>
+            <button className="suggestion" type="button" disabled={disabled} onClick={() => onPrompt(prompt)}>
+              <span className="suggestion-icon"><Icon size={17} aria-hidden="true" /></span>
+              <span className="suggestion-text"><strong>{label}</strong><span>{prompt}</span></span>
+              <ArrowUpRight className="suggestion-arrow" size={15} aria-hidden="true" />
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   )
 }
