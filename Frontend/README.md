@@ -2,7 +2,7 @@
 
 ## Local setup
 
-1. Follow the [API setup](../README.md#backend-authentication) to configure PostgreSQL, apply the Identity migration, and start the backend with the HTTPS launch profile.
+1. Follow the [API setup](../README.md#2-set-up-postgresql-and-the-api) to configure PostgreSQL, apply migrations, and start the backend with the HTTPS launch profile.
 2. In `Frontend`, run `npm ci` and `npm run dev`.
 3. Open the Vite URL using `localhost`. Register an account, then sign in to chat.
 
