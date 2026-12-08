@@ -13,9 +13,9 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
     private const string NoAnswerLimitNotice = "*The model reached its length limit before it could answer. Try a shorter or simpler request.*";
 
     public async Task<string> GenerateResponseAsync(
-        IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
+        IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default, string? modelId = null)
     {
-        using var request = CreateRequest(messages, stream: false);
+        using var request = CreateRequest(messages, modelId, stream: false);
         using var response = await httpClient.SendAsync(request, cancellationToken);
         EnsureSuccess(response);
 
@@ -32,13 +32,14 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
 
     public async IAsyncEnumerable<ChatChunk> StreamResponseAsync(
         IReadOnlyList<ChatMessage> messages,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken = default,
+        string? modelId = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.TimeoutSeconds));
         var token = timeout.Token;
 
-        using var request = CreateRequest(messages, stream: true);
+        using var request = CreateRequest(messages, modelId, stream: true);
         using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         EnsureSuccess(response);
         using var stream = await response.Content.ReadAsStreamAsync(token);
@@ -103,9 +104,9 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
         throw new GroqHttpException(response.StatusCode, retryAfter);
     }
 
-    private HttpRequestMessage CreateRequest(IReadOnlyList<ChatMessage> messages, bool stream)
+    private HttpRequestMessage CreateRequest(IReadOnlyList<ChatMessage> messages, string? modelId, bool stream)
     {
-        var body = new { model = options.Value.Model, messages, stream, max_completion_tokens = options.Value.MaxCompletionTokens };
+        var body = new { model = modelId ?? options.Value.Model, messages, stream, max_completion_tokens = options.Value.MaxCompletionTokens };
 
         return new HttpRequestMessage(HttpMethod.Post, "chat/completions")
         {

@@ -9,6 +9,9 @@ import { ChatInput } from './components/chat/ChatInput'
 import { MessageList } from './components/chat/MessageList'
 import { WelcomeScreen } from './components/chat/WelcomeScreen'
 import { useChat } from './hooks/useChat'
+import { SessionExpiredError } from './services/api'
+import { getChatModels } from './services/chatService'
+import type { ChatModelCatalog } from './types/chat'
 
 const narrowChat = '(width < 48rem)'
 
@@ -83,12 +86,30 @@ export default function App() {
 
 function Chat({ onSessionExpired, onSignedOut }: { onSessionExpired: () => void; onSignedOut: () => void }) {
   const [draft, setDraft] = useState('')
+  const [catalog, setCatalog] = useState<ChatModelCatalog | null>(null)
+  const [modelId, setModelId] = useState('')
+  const [modelError, setModelError] = useState(false)
+  const [catalogAttempt, setCatalogAttempt] = useState(0)
   const [signingOut, setSigningOut] = useState(false)
   const [signOutError, setSignOutError] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
   const chat = useChat(onSessionExpired)
   const { messages, liveReply, error, opening, openError } = chat
+  const selectedModelId = modelId || catalog?.defaultModelId || ''
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getChatModels(controller.signal).then(
+      (models) => { if (!controller.signal.aborted) setCatalog(models) },
+      (cause) => {
+        if (controller.signal.aborted) return
+        if (cause instanceof SessionExpiredError) onSessionExpired()
+        else setModelError(true)
+      },
+    )
+    return () => controller.abort()
+  }, [catalogAttempt, onSessionExpired])
 
   async function leaveChat() {
     if (signingOut) return
@@ -105,7 +126,7 @@ function Chat({ onSessionExpired, onSignedOut }: { onSessionExpired: () => void;
   }
 
   function sendMessage(content: string) {
-    if (!signingOut && chat.send(content)) {
+    if (!signingOut && chat.send(content, selectedModelId || undefined)) {
       setDraft('')
     }
   }
@@ -162,6 +183,14 @@ function Chat({ onSessionExpired, onSignedOut }: { onSessionExpired: () => void;
         ))}
       </main>
       <ChatInput value={draft} onChange={setDraft} onSend={() => sendMessage(draft)}
+        models={catalog?.models ?? []} modelId={selectedModelId} onModelChange={(nextModelId) => {
+          setModelId(nextModelId)
+          chat.changeRetryModel(nextModelId)
+        }}
+        modelError={modelError} onRetryModels={() => {
+          setModelError(false)
+          setCatalogAttempt((attempt) => attempt + 1)
+        }}
         blocked={Boolean(signingOut || opening || openError || liveReply || error || chat.loadingOlder)} />
     </div>
   )

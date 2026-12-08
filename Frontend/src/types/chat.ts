@@ -15,6 +15,12 @@ export interface ChatChunk {
 export interface SendMessage {
   requestId: string
   content: string
+  modelId?: string
+}
+
+export interface ChatModelCatalog {
+  defaultModelId: string
+  models: { id: string; name: string }[]
 }
 
 export interface ConversationSummary {

@@ -1,4 +1,4 @@
-import type { ChatChunk, ConversationSummary, ConversationTranscript, SendMessage } from '../types/chat'
+import type { ChatChunk, ChatModelCatalog, ConversationSummary, ConversationTranscript, SendMessage } from '../types/chat'
 
 import { apiFetch, postJson, retryableError, SessionExpiredError } from './api'
 const interrupted = 'Popuq’s reply was interrupted. Try again.'
@@ -34,10 +34,10 @@ export async function* streamReply(
   )
   if (response.status === 401) throw new SessionExpiredError()
   if (response.status === 429) throw retryableError(response, 'Chat is busy right now.')
-  if (response.status === 409 || [502, 503, 504].includes(response.status)) {
+  if ([400, 409, 422, 502, 503, 504].includes(response.status)) {
     const problem = await response.json().catch(() => null)
     if (typeof problem?.detail === 'string' && problem.detail) {
-      if (response.status === 409) throw new Error(problem.detail)
+      if (response.status < 500) throw new Error(problem.detail)
       throw retryableError(response, problem.detail, 'Try again.')
     }
   }
@@ -99,6 +99,11 @@ async function readConversationResponse<T>(response: Response, action: string): 
   if (response.status === 401) throw new SessionExpiredError()
   if (!response.ok) throw new Error(`Could not ${action} (HTTP ${response.status}). Try again.`)
   return response.json()
+}
+
+export async function getChatModels(signal: AbortSignal) {
+  const response = await apiFetch('/models', { signal, cache: 'no-store' })
+  return readConversationResponse<ChatModelCatalog>(response, 'load chat models')
 }
 
 export async function listConversations(offset: number, limit: number, signal: AbortSignal) {

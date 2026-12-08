@@ -130,17 +130,23 @@ export function useChat(onSessionExpired: () => void) {
     }
   }
 
-  function send(content: string) {
+  function send(content: string, modelId?: string) {
     const trimmed = content.trim()
     if (!trimmed || activeRequest.current || pending || openError) return false
 
-    const message = { requestId: crypto.randomUUID(), content: trimmed }
+    const message: SendMessage = { requestId: crypto.randomUUID(), content: trimmed, modelId }
     void generate(message, [...messages, { requestId: message.requestId, role: 'user', content: trimmed }])
     return true
   }
 
   function retry() {
     if (pending && error) void generate(pending, messages)
+  }
+
+  function changeRetryModel(modelId: string) {
+    if (error) {
+      setPending(current => current ? { ...current, modelId } : null)
+    }
   }
 
   function cancel() {
@@ -167,6 +173,6 @@ export function useChat(onSessionExpired: () => void) {
   return {
     conversationId, messages, liveReply, error, opening, openError,
     hasOlder: nextBefore !== null, loadingOlder, olderError, loadOlder,
-    openConversation, send, retry, reset, cancel,
+    openConversation, send, retry, changeRetryModel, reset, cancel,
   }
 }

@@ -162,6 +162,34 @@ public sealed class ConversationRetryTests
         await AssertPending(id, deadline.Token);
     }
 
+    [PostgresTheory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task RejectedModelCanBeReplacedForTheSamePrompt(HttpStatusCode status)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (id, ownerId) = await SeedConversation(deadline.Token);
+        const string defaultModel = "openai/gpt-oss-20b";
+        const string previewModel = "qwen/qwen3.8-27b";
+        var options = new GroqOptions { Model = defaultModel, ChatModels = { [previewModel] = "Qwen3.8 27B" } };
+        var message = new ConversationsController.SendConversationMessage(Guid.NewGuid(), "Hello", previewModel);
+        await using var services = CreateResultServices();
+        using var client = new HttpClient(new StubGroqHandler(() => new HttpResponseMessage(status)))
+            { BaseAddress = new Uri("https://groq.test/") };
+        var provider = new ChatService(new GroqProvider(client, Options.Create(options)));
+
+        var response = await RunChat(true, services, id, ownerId, message, provider, deadline.Token, options);
+        Assert.Equal(422, response.Status);
+        Assert.Contains("Choose another model and click Retry.", response.Body);
+        await AssertPending(id, deadline.Token);
+
+        var replacement = new ControlledChatService(_ => Task.FromResult("Replacement answer"));
+        var retry = await RunChat(true, services, id, ownerId, message with { ModelId = defaultModel },
+            replacement, deadline.Token, options);
+        Assert.Equal(200, retry.Status);
+        Assert.Contains("Replacement answer", retry.Body);
+    }
+
     private static async Task AssertPending(Guid conversationId, CancellationToken cancellationToken)
     {
         await using var db = CreateDb();
@@ -172,7 +200,8 @@ public sealed class ConversationRetryTests
 
     private static async Task<(int Status, string Body, string? RetryAfter)> RunChat(
         bool stream, IServiceProvider services, Guid conversationId, string ownerId,
-        ConversationsController.SendConversationMessage message, IChatService provider, CancellationToken cancellationToken)
+        ConversationsController.SendConversationMessage message, IChatService provider, CancellationToken cancellationToken,
+        GroqOptions? options = null)
     {
         await using var db = CreateDb();
         await using var body = new MemoryStream();
@@ -183,7 +212,7 @@ public sealed class ConversationRetryTests
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, ownerId)], "test"))
         };
         context.Response.Body = body;
-        var controller = new ConversationsController(db, provider, Options.Create(new GroqOptions()),
+        var controller = new ConversationsController(db, provider, Options.Create(options ?? new GroqOptions()),
             NullLogger<ConversationsController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = context }
