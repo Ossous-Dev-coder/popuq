@@ -67,6 +67,13 @@ $null = Invoke-Api /api/conversations 400 POST
 $conversation = (Invoke-Api /api/conversations 201 POST @{} $csrf.token).Content | ConvertFrom-Json
 $conversationPath = "/api/conversations/$($conversation.id)"
 $invalidMessage = @{ requestId = [guid]::NewGuid(); content = ' ' }
+$oversizedMessage = @{ requestId = [guid]::NewGuid(); content = ('x' * 12001) }
+foreach ($route in @('messages', 'messages/stream')) {
+    $oversizedResponse = Invoke-Api "$conversationPath/$route" 400 POST $oversizedMessage $csrf.token
+    if ($oversizedResponse.Content -notmatch 'Shorten your message to 12,000 characters or fewer') {
+        throw "The $route route did not report the message length limit."
+    }
+}
 $rejectedMessage = Invoke-Api "$conversationPath/messages/stream" 400 POST $invalidMessage $csrf.token
 if ($rejectedMessage.Content -notmatch 'A request ID and message content are required') {
     throw 'The authenticated stream request did not reach conversation message validation.'

@@ -8,6 +8,9 @@ namespace Dot.Providers;
 
 public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> options) : IAIProvider
 {
+    private const string CompletionLimitNotice = "*This reply reached the length limit. Ask a follow-up to continue.*";
+    private const string NoAnswerLimitNotice = "*The model reached its length limit before it could answer. Try a shorter or simpler request.*";
+
     public async Task<string> GenerateResponseAsync(
         IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
     {
@@ -16,7 +19,11 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
         response.EnsureSuccessStatusCode();
 
         var result = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-        var answer = result.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+        var choice = result.GetProperty("choices")[0];
+        var answer = choice.GetProperty("message").GetProperty("content").GetString();
+        if (ReachedCompletionLimit(choice))
+            return string.IsNullOrWhiteSpace(answer) ? NoAnswerLimitNotice : $"{answer}\n\n{CompletionLimitNotice}";
+
         return string.IsNullOrWhiteSpace(answer)
             ? throw new InvalidDataException("Groq returned an empty answer.")
             : answer;
@@ -35,6 +42,8 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
         response.EnsureSuccessStatusCode();
         using var stream = await response.Content.ReadAsStreamAsync(token);
         using var reader = new StreamReader(stream);
+        var reachedLimit = false;
+        var hasAnswer = false;
 
         while (await reader.ReadLineAsync(token) is { } line)
         {
@@ -44,6 +53,9 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
             var data = line[5..].Trim();
             if (data == "[DONE]")
             {
+                if (reachedLimit)
+                    yield return new ChatChunk("answer", hasAnswer ? $"\n\n{CompletionLimitNotice}" : NoAnswerLimitNotice);
+
                 yield return new ChatChunk("done", "");
                 yield break;
             }
@@ -56,22 +68,32 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
             if (frame.GetProperty("choices").GetArrayLength() == 0)
                 continue;
 
-            var delta = frame.GetProperty("choices")[0].GetProperty("delta");
+            var choice = frame.GetProperty("choices")[0];
+            reachedLimit |= ReachedCompletionLimit(choice);
+            var delta = choice.GetProperty("delta");
             if (delta.TryGetProperty("reasoning", out var reasoning) &&
                 reasoning.GetString() is { Length: > 0 } thinking)
                 yield return new ChatChunk("thinking", thinking);
 
             if (delta.TryGetProperty("content", out var content) &&
                 content.GetString() is { Length: > 0 } answer)
+            {
+                hasAnswer |= !string.IsNullOrWhiteSpace(answer);
                 yield return new ChatChunk("answer", answer);
+            }
         }
 
         throw new IOException("Groq stream ended before generation completed.");
     }
 
+    private static bool ReachedCompletionLimit(JsonElement choice) =>
+        choice.TryGetProperty("finish_reason", out var reason)
+        && reason.ValueKind == JsonValueKind.String
+        && reason.ValueEquals("length");
+
     private HttpRequestMessage CreateRequest(IReadOnlyList<ChatMessage> messages, bool stream)
     {
-        var body = new { model = options.Value.Model, messages, stream };
+        var body = new { model = options.Value.Model, messages, stream, max_completion_tokens = options.Value.MaxCompletionTokens };
 
         return new HttpRequestMessage(HttpMethod.Post, "chat/completions")
         {

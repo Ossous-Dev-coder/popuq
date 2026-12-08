@@ -20,6 +20,7 @@ public sealed class GroqProviderTests
             Assert.Equal("openai/gpt-oss-20b", body.RootElement.GetProperty("model").GetString());
             Assert.Equal("Hello", body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
             Assert.False(body.RootElement.GetProperty("stream").GetBoolean());
+            Assert.Equal(2048, body.RootElement.GetProperty("max_completion_tokens").GetInt32());
             return Reply("""{"choices":[{"message":{"content":"Hello back"}}]}""");
         });
 
@@ -30,7 +31,7 @@ public sealed class GroqProviderTests
     public async Task MapsStreamingDeltasToDotChunks()
     {
         const string frames = """
-            data: {"choices":[{"delta":{"reasoning":"Thinking"}}]}
+            data: {"choices":[{"delta":{"reasoning":"Thinking"},"finish_reason":null}]}
 
             data: {"choices":[{"delta":{"content":"Hello"}}]}
 
@@ -43,6 +44,7 @@ public sealed class GroqProviderTests
         {
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
             Assert.True(body.RootElement.GetProperty("stream").GetBoolean());
+            Assert.Equal(2048, body.RootElement.GetProperty("max_completion_tokens").GetInt32());
             Assert.False(body.RootElement.TryGetProperty("reasoning_format", out _));
             return Reply(frames);
         });
@@ -51,6 +53,27 @@ public sealed class GroqProviderTests
             chunks.Add(chunk);
 
         Assert.Equal(new ChatChunk[] { new("thinking", "Thinking"), new("answer", "Hello"), new("done", "") }, chunks);
+    }
+
+    [Theory]
+    [InlineData("Partial answer", "This reply reached the length limit")]
+    [InlineData("", "The model reached its length limit before it could answer")]
+    public async Task ExplainsCompletionLimitInBothResponseModes(string answer, string notice)
+    {
+        var response = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = answer }, finish_reason = "length" } } });
+        using var client = CreateClient((_, _) => Task.FromResult(Reply(response)));
+        var generated = await CreateProvider(client).GenerateResponseAsync(Messages);
+        Assert.StartsWith(answer, generated);
+        Assert.Contains(notice, generated);
+
+        var frame = JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content = answer }, finish_reason = "length" } } });
+        using var streamingClient = CreateClient((_, _) => Task.FromResult(Reply($"data: {frame}\n\ndata: [DONE]\n\n")));
+        var chunks = new List<ChatChunk>();
+        await foreach (var chunk in CreateProvider(streamingClient).StreamResponseAsync(Messages))
+            chunks.Add(chunk);
+
+        Assert.Equal("done", chunks[^1].type);
+        Assert.Equal(generated, string.Concat(chunks.Where(chunk => chunk.type == "answer").Select(chunk => chunk.content)));
     }
 
     [Fact]
@@ -91,7 +114,7 @@ public sealed class GroqProviderTests
     }
 
     private static GroqProvider CreateProvider(HttpClient client) =>
-        new(client, Options.Create(new GroqOptions { Model = "openai/gpt-oss-20b" }));
+        new(client, Options.Create(new GroqOptions { Model = "openai/gpt-oss-20b", MaxCompletionTokens = 2048 }));
 
     private static HttpClient CreateClient(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) =>
         new(new StubHandler(send)) { BaseAddress = new Uri("https://api.groq.com/openai/v1/") };

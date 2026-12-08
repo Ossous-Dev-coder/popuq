@@ -48,6 +48,7 @@ builder.Services.AddOptions<GroqOptions>()
     .BindConfiguration(GroqOptions.SectionName)
     .Validate(options => !string.IsNullOrWhiteSpace(options.Model), "Groq:Model is required.")
     .Validate(options => options.TimeoutSeconds > 0, "Groq:TimeoutSeconds must be positive.")
+    .Validate(options => options.MaxCompletionTokens > 0, "Groq:MaxCompletionTokens must be positive.")
     .ValidateOnStart();
 
 builder.Services.AddHttpClient<IAIProvider, GroqProvider>((services, client) =>

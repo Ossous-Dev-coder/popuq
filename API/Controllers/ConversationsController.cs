@@ -19,6 +19,8 @@ namespace Dot.Controllers;
 [Route("api/conversations")]
 public sealed class ConversationsController(DotDbContext db, IChatService chatService) : ControllerBase
 {
+    private const int MaxMessageLength = 12_000;
+
     private IQueryable<Conversation> OwnedConversations =>
         db.Conversations.Where(conversation => conversation.OwnerId == User.FindFirstValue(ClaimTypes.NameIdentifier));
 
@@ -102,6 +104,12 @@ public sealed class ConversationsController(DotDbContext db, IChatService chatSe
 
         var turns = db.ConversationTurns.Where(turn => turn.ConversationId == id);
         var turn = await turns.SingleOrDefaultAsync(item => item.RequestId == message.RequestId, cancellationToken);
+        if (turn?.Answer is null && message.Content.Length > MaxMessageLength)
+        {
+            return (null, null, Results.Problem(statusCode: StatusCodes.Status400BadRequest,
+                title: "Message is too long", detail: "Shorten your message to 12,000 characters or fewer."));
+        }
+
         if (turn is null)
         {
             turn = new ConversationTurn

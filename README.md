@@ -40,6 +40,10 @@ proxy_set_header X-Forwarded-Proto $scheme;
 
 Restrict direct access to the API port to the trusted proxy. Verify client IP separation after deploying.
 
+## Chat message and reply limits
+
+New chat messages are limited to 12,000 characters. Groq can generate up to 4,096 completion tokens per reply by default. Set `Groq__MaxCompletionTokens` to override that value. If Groq reports that it reached the completion limit, Popuq keeps the available reply text and adds a notice.
+
 ## Run locally
 
 You need the .NET 10 SDK, Node.js 22.12+ (or 20.19+ on Node 20), and Ollama.
