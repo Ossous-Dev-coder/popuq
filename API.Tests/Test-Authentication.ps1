@@ -79,8 +79,11 @@ if ($rejectedMessage.Content -notmatch 'A request ID and message content are req
     throw 'The authenticated stream request did not reach conversation message validation.'
 }
 $transcript = (Invoke-Api $conversationPath 200).Content | ConvertFrom-Json
+$null = Invoke-Api "$($conversationPath)?limit=0" 400
+$null = Invoke-Api "$($conversationPath)?before=0" 400
 $history = (Invoke-Api /api/conversations 200).Content | ConvertFrom-Json
 if (!$conversation.id -or $transcript.id -ne $conversation.id -or $transcript.turns.Count -ne 0 -or
+    $null -ne $transcript.nextBefore -or
     $history.id -notcontains $conversation.id) {
     throw 'The new conversation must appear in history and have an empty transcript.'
 }
@@ -93,6 +96,7 @@ $null = Invoke-Api /api/auth/register 201 POST $otherCredentials $otherCsrf.toke
 $null = Invoke-Api /api/auth/login 204 POST $otherCredentials $otherCsrf.token
 $otherCsrf = (Invoke-Api /api/auth/csrf 200).Content | ConvertFrom-Json
 $null = Invoke-Api $conversationPath 404
+$null = Invoke-Api "$($conversationPath)?before=1" 404
 $message = @{ requestId = [guid]::NewGuid(); content = 'Cross-account message' }
 $null = Invoke-Api "$conversationPath/messages" 404 POST $message $otherCsrf.token
 $null = Invoke-Api "$conversationPath/messages/stream" 404 POST $message $otherCsrf.token

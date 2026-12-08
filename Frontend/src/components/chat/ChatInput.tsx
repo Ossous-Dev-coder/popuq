@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type FormEvent, type KeyboardEvent } from 'rea
 import { ArrowUp } from 'lucide-react'
 import { Button } from '../ui/button'
 
-// Keep in sync with the server-side message limit in ConversationsController.
+// Keep in sync with ConversationContext.MaxMessageLength in the API.
 const maxMessageLength = 12_000
 
 interface ChatInputProps {

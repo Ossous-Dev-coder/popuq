@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { SessionExpiredError } from '../services/api'
 import { createConversation, getConversation, streamReply } from '../services/chatService'
-import type { ChatMessage, SendMessage } from '../types/chat'
+import type { ChatMessage, ConversationTranscript, SendMessage } from '../types/chat'
+
+function toMessages(turns: ConversationTranscript['turns']): ChatMessage[] {
+  return turns.flatMap<ChatMessage>(({ requestId, prompt, answer }) => {
+    const user: ChatMessage = { requestId, role: 'user', content: prompt }
+    return answer === null ? [user] : [
+      user,
+      { requestId, role: 'assistant', content: answer || 'Popuq returned an empty reply.' },
+    ]
+  })
+}
 
 export function useChat(onSessionExpired: () => void) {
   const [conversationId, setConversationId] = useState<string | null>(null)
@@ -11,6 +21,9 @@ export function useChat(onSessionExpired: () => void) {
   const [error, setError] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
   const [openError, setOpenError] = useState<{ id: string; message: string } | null>(null)
+  const [nextBefore, setNextBefore] = useState<string | null>(null)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [olderError, setOlderError] = useState<string | null>(null)
   const activeRequest = useRef<AbortController | null>(null)
 
   useEffect(() => () => {
@@ -28,7 +41,7 @@ export function useChat(onSessionExpired: () => void) {
 
     const controller = new AbortController()
     activeRequest.current = controller
-    let reply: ChatMessage = { role: 'assistant', content: '', thinking: '' }
+    let reply: ChatMessage = { requestId: message.requestId, role: 'assistant', content: '', thinking: '' }
     setPending(message)
     setMessages(history)
     setLiveReply(reply)
@@ -72,10 +85,8 @@ export function useChat(onSessionExpired: () => void) {
       if (activeRequest.current !== controller) return
 
       setConversationId(transcript.id)
-      setMessages(transcript.turns.flatMap<ChatMessage>(({ prompt, answer }) => [
-        { role: 'user', content: prompt },
-        ...(answer === null ? [] : [{ role: 'assistant' as const, content: answer || 'Popuq returned an empty reply.' }]),
-      ]))
+      setMessages(toMessages(transcript.turns))
+      setNextBefore(transcript.nextBefore ?? null)
       const lastTurn = transcript.turns.at(-1)
       if (lastTurn?.answer === null) {
         setPending({ requestId: lastTurn.requestId, content: lastTurn.prompt })
@@ -93,12 +104,38 @@ export function useChat(onSessionExpired: () => void) {
     }
   }
 
+  async function loadOlder(beforePrepend: () => void) {
+    if (!conversationId || !nextBefore || activeRequest.current) return
+
+    const controller = new AbortController()
+    activeRequest.current = controller
+    setLoadingOlder(true)
+    setOlderError(null)
+    try {
+      const transcript = await getConversation(conversationId, controller.signal, nextBefore)
+      if (activeRequest.current !== controller) return
+
+      if (transcript.turns.length) {
+        beforePrepend()
+        setMessages(current => [...toMessages(transcript.turns), ...current])
+      }
+      setNextBefore(transcript.nextBefore ?? null)
+    } catch (cause) {
+      if (activeRequest.current === controller) reportError(cause, setOlderError)
+    } finally {
+      if (activeRequest.current === controller) {
+        activeRequest.current = null
+        setLoadingOlder(false)
+      }
+    }
+  }
+
   function send(content: string) {
     const trimmed = content.trim()
     if (!trimmed || activeRequest.current || pending || openError) return false
 
     const message = { requestId: crypto.randomUUID(), content: trimmed }
-    void generate(message, [...messages, { role: 'user', content: trimmed }])
+    void generate(message, [...messages, { requestId: message.requestId, role: 'user', content: trimmed }])
     return true
   }
 
@@ -111,8 +148,9 @@ export function useChat(onSessionExpired: () => void) {
     activeRequest.current.abort()
     activeRequest.current = null
     setOpening(false)
+    setLoadingOlder(false)
     setLiveReply(null)
-    if (pending) setError('Reply canceled. Try again.')
+    if (pending && !loadingOlder) setError('Reply canceled. Try again.')
   }
 
   function reset() {
@@ -122,7 +160,13 @@ export function useChat(onSessionExpired: () => void) {
     setPending(null)
     setError(null)
     setOpenError(null)
+    setNextBefore(null)
+    setOlderError(null)
   }
 
-  return { conversationId, messages, liveReply, error, opening, openError, openConversation, send, retry, reset, cancel }
+  return {
+    conversationId, messages, liveReply, error, opening, openError,
+    hasOlder: nextBefore !== null, loadingOlder, olderError, loadOlder,
+    openConversation, send, retry, reset, cancel,
+  }
 }

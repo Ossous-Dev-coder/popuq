@@ -100,8 +100,10 @@ export async function listConversations(offset: number, limit: number, signal: A
   return readConversationResponse<ConversationSummary[]>(response, 'load chat history')
 }
 
-export async function getConversation(id: string, signal: AbortSignal) {
-  const response = await apiFetch(`/conversations/${encodeURIComponent(id)}`, { signal, cache: 'no-store' })
+export async function getConversation(id: string, signal: AbortSignal, before?: string) {
+  const path = `/conversations/${encodeURIComponent(id)}`
+  const query = before === undefined ? '' : `?${new URLSearchParams({ before })}`
+  const response = await apiFetch(path + query, { signal, cache: 'no-store' })
   return readConversationResponse<ConversationTranscript>(response, 'open this chat')
 }
 

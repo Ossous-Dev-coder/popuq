@@ -49,6 +49,8 @@ builder.Services.AddOptions<GroqOptions>()
     .Validate(options => !string.IsNullOrWhiteSpace(options.Model), "Groq:Model is required.")
     .Validate(options => options.TimeoutSeconds > 0, "Groq:TimeoutSeconds must be positive.")
     .Validate(options => options.MaxCompletionTokens > 0, "Groq:MaxCompletionTokens must be positive.")
+    .Validate(options => options.InputTokenBudget >= ConversationContext.MinimumInputBudget,
+        "Groq:ContextTokenBudget must leave room for a maximum-length prompt, the completion, and provider overhead.")
     .ValidateOnStart();
 
 builder.Services.AddHttpClient<IAIProvider, GroqProvider>((services, client) =>

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { CircleAlert, RotateCw } from 'lucide-react'
 import { ChatMessage } from './ChatMessage'
 import { Button } from '../ui/button'
@@ -9,27 +9,62 @@ interface MessageListProps {
   liveReply: Message | null
   error: string | null
   onRetry: () => void
+  viewport: RefObject<HTMLElement | null>
+  hasOlder: boolean
+  loadingOlder: boolean
+  olderError: string | null
+  onLoadOlder: (beforePrepend: () => void) => void
+  disabled: boolean
 }
 
-export function MessageList({ messages, liveReply, error, onRetry }: MessageListProps) {
+export function MessageList({
+  messages, liveReply, error, onRetry, viewport, hasOlder, loadingOlder, olderError, onLoadOlder, disabled,
+}: MessageListProps) {
   const end = useRef<HTMLDivElement>(null)
+  const log = useRef<HTMLDivElement>(null)
+  const previousAnchor = useRef<{ element: Element; top: number } | null>(null)
   const visibleMessages = liveReply ? [...messages, liveReply] : messages
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const anchor = previousAnchor.current
+    previousAnchor.current = null
+    if (anchor?.element.isConnected && viewport.current) {
+      viewport.current.scrollTo({
+        top: viewport.current.scrollTop + anchor.element.getBoundingClientRect().top - anchor.top,
+        behavior: 'instant',
+      })
+      return
+    }
     end.current?.scrollIntoView({ block: 'end', behavior: liveReply ? 'instant' : 'auto' })
-  }, [messages, liveReply, error])
+  }, [messages, liveReply, error, viewport])
+
+  function rememberScrollPosition() {
+    const element = log.current?.firstElementChild
+    if (element) previousAnchor.current = { element, top: element.getBoundingClientRect().top }
+  }
 
   return (
     <div className="transcript">
-      <div role="log" aria-label="Conversation" aria-relevant="additions">
-        {visibleMessages.map((message, index) => (
-          <ChatMessage key={index} message={message} streaming={message === liveReply} />
+      {hasOlder && (
+        <div className="mb-4 flex flex-col items-center gap-2">
+          <Button variant="outline" className="min-h-11"
+            disabled={disabled || loadingOlder || Boolean(liveReply)}
+            onClick={() => onLoadOlder(rememberScrollPosition)}>
+            {loadingOlder ? 'Loading older messages…' : 'Load older messages'}
+          </Button>
+          {olderError && <p role="alert" className="text-sm text-rose-200">{olderError}</p>}
+        </div>
+      )}
+      <div ref={log} role="log" aria-label="Conversation" aria-relevant="additions">
+        {visibleMessages.map((message) => (
+          <ChatMessage key={`${message.requestId}:${message.role}`} message={message} streaming={message === liveReply} />
         ))}
       </div>
       {error && (
         <div className="chat-error">
           <p role="alert"><CircleAlert size={17} aria-hidden="true" />{error}</p>
-          <Button className="min-h-11" variant="outline" onClick={onRetry}><RotateCw aria-hidden="true" />Retry</Button>
+          <Button className="min-h-11" variant="outline" disabled={disabled || loadingOlder}
+            onClick={onRetry}><RotateCw aria-hidden="true" />Retry</Button>
         </div>
       )}
       <div ref={end} />

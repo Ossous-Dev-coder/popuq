@@ -192,3 +192,16 @@ test('reports stream errors and keeps the same request ID on retry', async (cont
   assert.deepEqual(JSON.parse(fetch.mock.calls[1].arguments[1].body), message)
   assert.deepEqual(JSON.parse(fetch.mock.calls[3].arguments[1].body), message)
 })
+
+test('passes the transcript cursor through as an exact string', async (context) => {
+  const cursor = '9223372036854775806'
+  const page = { id: conversationId, updatedAt: '2026-12-04T00:00:00Z', turns: [], nextBefore: null }
+  context.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.ok(url.endsWith(`/api/conversations/${conversationId}?before=${cursor}`))
+    assert.equal(options.signal, signal)
+    assert.equal(options.cache, 'no-store')
+    return Response.json(page)
+  })
+
+  assert.deepEqual(await getConversation(conversationId, signal, cursor), page)
+})

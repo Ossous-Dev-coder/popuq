@@ -44,6 +44,12 @@ Restrict direct access to the API port to the trusted proxy. Verify client IP se
 
 New chat messages are limited to 12,000 characters. Groq can generate up to 4,096 completion tokens per reply by default. Set `Groq__MaxCompletionTokens` to override that value. If Groq reports that it reached the completion limit, Popuq keeps the available reply text and adds a notice.
 
+`Groq__ContextTokenBudget` defaults to 49,152. The API subtracts the completion limit and 1,024 tokens for provider overhead, then fits the new message and as many recent complete turns as it can into the remaining input budget. It estimates input conservatively using UTF-8 bytes plus an allowance for each message. Use a context budget within the configured model's context window. Older turns are still available in the saved transcript.
+
+## Conversation transcripts
+
+`GET /api/conversations/{id}` returns the latest 25 turns by default. Pass `limit` from 1 to 100 to change the page size. Each page is ordered oldest to newest. When `nextBefore` is present, pass its string value as the `before` query parameter to fetch the next older page. A null cursor means there are no older turns.
+
 ## Run locally
 
 You need the .NET 10 SDK, Node.js 22.12+ (or 20.19+ on Node 20), and Ollama.

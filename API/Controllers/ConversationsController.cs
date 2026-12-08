@@ -1,7 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using System.Text;
+using Dot.Config;
 using Dot.Data;
 using Dot.DTOs;
 using Dot.Services;
@@ -9,6 +11,7 @@ using Dot.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Dot.Controllers;
@@ -17,10 +20,9 @@ namespace Dot.Controllers;
 [Authorize]
 [AutoValidateAntiforgeryToken]
 [Route("api/conversations")]
-public sealed class ConversationsController(DotDbContext db, IChatService chatService) : ControllerBase
+public sealed class ConversationsController(
+    DotDbContext db, IChatService chatService, IOptions<GroqOptions> groqOptions) : ControllerBase
 {
-    private const int MaxMessageLength = 12_000;
-
     private IQueryable<Conversation> OwnedConversations =>
         db.Conversations.Where(conversation => conversation.OwnerId == User.FindFirstValue(ClaimTypes.NameIdentifier));
 
@@ -53,16 +55,36 @@ public sealed class ConversationsController(DotDbContext db, IChatService chatSe
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<ConversationTranscript>> Get(Guid id, CancellationToken cancellationToken)
+    public async Task<ActionResult<ConversationTranscript>> Get(Guid id,
+        [FromQuery, Range(1, 100)] int limit = 25,
+        [FromQuery, Range(typeof(long), "1", "9223372036854775807")] long? before = null,
+        CancellationToken cancellationToken = default)
     {
-        var transcript = await OwnedConversations.Where(conversation => conversation.Id == id)
-            .Select(conversation => new ConversationTranscript(conversation.Id, conversation.UpdatedAt,
-                conversation.Turns.OrderBy(turn => turn.Id)
-                    .Select(turn => new SavedTurn(turn.RequestId, turn.Prompt, turn.Answer,
-                        turn.CreatedAt, turn.AnsweredAt)).ToList()))
+        var page = await OwnedConversations.Where(conversation => conversation.Id == id)
+            .Select(conversation => new
+            {
+                conversation.Id,
+                conversation.UpdatedAt,
+                Turns = conversation.Turns
+                    .Where(turn => before == null || turn.Id < before)
+                    .OrderByDescending(turn => turn.Id)
+                    .Take(limit + 1)
+                    .Select(turn => new
+                    {
+                        turn.Id,
+                        Saved = new SavedTurn(turn.RequestId, turn.Prompt, turn.Answer, turn.CreatedAt, turn.AnsweredAt)
+                    }).ToList()
+            })
             .SingleOrDefaultAsync(cancellationToken);
 
-        return transcript is null ? NotFound() : transcript;
+        if (page is null)
+            return NotFound();
+
+        var nextBefore = page.Turns.Count > limit
+            ? page.Turns[limit - 1].Id.ToString(CultureInfo.InvariantCulture)
+            : null;
+        var turns = page.Turns.Take(limit).Reverse().Select(turn => turn.Saved).ToList();
+        return new ConversationTranscript(page.Id, page.UpdatedAt, turns, nextBefore);
     }
 
     [HttpPost("{id:guid}/messages")]
@@ -104,7 +126,7 @@ public sealed class ConversationsController(DotDbContext db, IChatService chatSe
 
         var turns = db.ConversationTurns.Where(turn => turn.ConversationId == id);
         var turn = await turns.SingleOrDefaultAsync(item => item.RequestId == message.RequestId, cancellationToken);
-        if (turn?.Answer is null && message.Content.Length > MaxMessageLength)
+        if (turn?.Answer is null && message.Content.Length > ConversationContext.MaxMessageLength)
         {
             return (null, null, Results.Problem(statusCode: StatusCodes.Status400BadRequest,
                 title: "Message is too long", detail: "Shorten your message to 12,000 characters or fewer."));
@@ -140,19 +162,14 @@ public sealed class ConversationsController(DotDbContext db, IChatService chatSe
             return (turn, null, null);
 
         await UpdateActivity(id, turn.CreatedAt, cancellationToken);
-        var priorTurns = await turns.Where(item => item.Id < turn.Id && item.Answer != null)
-            .OrderBy(item => item.Id)
-            .Select(item => new { item.Prompt, item.Answer })
-            .ToListAsync(cancellationToken);
-        var history = new List<ChatMessage>();
-        foreach (var prior in priorTurns)
-        {
-            history.Add(new ChatMessage { Role = "user", Content = prior.Prompt });
-            history.Add(AssistantMessage(prior.Answer!));
-        }
-        history.Add(new ChatMessage { Role = "user", Content = turn.Prompt });
+        var priorTurns = turns.AsNoTracking()
+            .Where(item => item.Id < turn.Id && item.Answer != null)
+            .OrderByDescending(item => item.Id)
+            .AsAsyncEnumerable();
+        var request = await ConversationContext.BuildAsync(
+            turn.Prompt, priorTurns, groqOptions.Value.InputTokenBudget, cancellationToken);
 
-        return (turn, new ChatRequest { Messages = history }, null);
+        return (turn, request, null);
     }
 
     private async IAsyncEnumerable<ChatChunk> StreamAnswer(
@@ -213,7 +230,7 @@ public sealed class ConversationsController(DotDbContext db, IChatService chatSe
 
     public sealed record SendConversationMessage(Guid RequestId, [Required] string Content);
     public sealed record ConversationSummary(Guid Id, DateTimeOffset UpdatedAt, string? FirstPrompt);
-    public sealed record ConversationTranscript(Guid Id, DateTimeOffset UpdatedAt, List<SavedTurn> Turns);
+    public sealed record ConversationTranscript(Guid Id, DateTimeOffset UpdatedAt, List<SavedTurn> Turns, string? NextBefore);
     public sealed record SavedTurn(Guid RequestId, string Prompt, string? Answer,
         DateTimeOffset CreatedAt, DateTimeOffset? AnsweredAt);
 }
