@@ -1,6 +1,6 @@
 import type { ChatChunk, ConversationSummary, ConversationTranscript, SendMessage } from '../types/chat'
 
-import { apiFetch, postJson, SessionExpiredError } from './api'
+import { apiFetch, postJson, rateLimitError, SessionExpiredError } from './api'
 const interrupted = 'Popuq’s reply was interrupted. Try again.'
 
 function parseChunk(data: string): ChatChunk {
@@ -33,6 +33,7 @@ export async function* streamReply(
     'text/event-stream',
   )
   if (response.status === 401) throw new SessionExpiredError()
+  if (response.status === 429) throw rateLimitError(response, 'Chat is busy right now.')
 
   if (!response.ok) {
     const detail = response.status >= 500 ? 'Popuq is having trouble responding' : 'Popuq could not accept this request'

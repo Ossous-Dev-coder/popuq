@@ -5,6 +5,7 @@ using System.Text;
 using Dot.Data;
 using Dot.DTOs;
 using Dot.Services;
+using Dot.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -63,6 +64,7 @@ public sealed class ConversationsController(DotDbContext db, IChatService chatSe
     }
 
     [HttpPost("{id:guid}/messages")]
+    [ApiRateLimit(ApiRateLimitKind.Chat)]
     public async Task<IResult> Send(Guid id, SendConversationMessage message, CancellationToken cancellationToken)
     {
         var result = await Prepare(id, message, cancellationToken);
@@ -79,6 +81,7 @@ public sealed class ConversationsController(DotDbContext db, IChatService chatSe
     }
 
     [HttpPost("{id:guid}/messages/stream")]
+    [ApiRateLimit(ApiRateLimitKind.Chat)]
     public async Task<IResult> Stream(Guid id, SendConversationMessage message, CancellationToken cancellationToken)
     {
         var result = await Prepare(id, message, cancellationToken);

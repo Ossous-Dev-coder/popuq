@@ -1,4 +1,4 @@
-import { apiFetch, postJson } from './api'
+import { apiFetch, postJson, rateLimitError } from './api'
 
 export async function isSignedIn(signal?: AbortSignal) {
   const response = await apiFetch('/auth/me', { signal })
@@ -12,6 +12,10 @@ export async function isSignedIn(signal?: AbortSignal) {
 export async function submitCredentials(mode: 'login' | 'register', email: string, password: string) {
   const response = await postJson(`/auth/${mode}`, { email, password })
   if (response.status === (mode === 'login' ? 204 : 201)) return
+  if (response.status === 429) {
+    const message = mode === 'login' ? 'Too many sign-in attempts.' : 'Too many signup attempts.'
+    throw rateLimitError(response, message, 'Wait a while before trying again.')
+  }
   if (mode === 'login' && response.status === 401) {
     throw new Error('Could not sign in with those credentials.')
   }

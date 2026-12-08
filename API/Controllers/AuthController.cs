@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Dot.RateLimiting;
 
 namespace Dot.Controllers;
 
@@ -24,6 +25,7 @@ public sealed class AuthController(UserManager<IdentityUser> users, SignInManage
 
     [AllowAnonymous]
     [HttpPost("register")]
+    [ApiRateLimit(ApiRateLimitKind.Registration)]
     public async Task<IActionResult> Register(Credentials credentials)
     {
         var email = credentials.Email.Trim();
@@ -58,6 +60,7 @@ public sealed class AuthController(UserManager<IdentityUser> users, SignInManage
 
     [AllowAnonymous]
     [HttpPost("login")]
+    [ApiRateLimit(ApiRateLimitKind.Login)]
     public async Task<IActionResult> Login(Credentials credentials)
     {
         var result = await signIn.PasswordSignInAsync(

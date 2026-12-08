@@ -16,6 +16,30 @@ Fetch `GET /api/auth/csrf` and send its token as the `X-CSRF-TOKEN` header on PO
 
 With a disposable PostgreSQL database and the API running, run `./API.Tests/Test-Authentication.ps1 -BaseUrl https://localhost:7165` in PowerShell 7.
 
+## API rate limits
+
+| Configuration key under `RateLimits` | Default | Scope |
+| --- | --- | --- |
+| `LoginPerMinute` | 10 | Per client IP |
+| `RegistrationPerHour` | 5 | Per client IP |
+| `ChatPerMinutePerUser` | 10 | Per authenticated account across both message routes |
+| `ConcurrentChatPerUser` | 1 | Per authenticated account across both message routes |
+| `ConcurrentChatTotal` | 8 | Across all accounts and both message routes |
+| `ChatRequestsPer24Hours` | 500 | Across all accounts and both message routes |
+
+Override a limit with an environment variable such as `RateLimits__ChatRequestsPer24Hours=250`. Rejected requests receive HTTP 429 and include `Retry-After` when the limiter can estimate a retry time. Chat requests are rejected immediately at capacity, and a stream holds its concurrency slot until the request ends.
+
+The 24-hour allowance uses a fixed window and counts requests admitted by the limiter, including replays of saved replies and requests that fail downstream. The allowance is local to the API process and resets when it restarts. Use a shared limiter for multiple replicas and a separate budget control for token usage or spending.
+
+For a direct Internet-facing Nginx proxy, set `ReverseProxy__KnownProxy` to the proxy IP as seen by the API, and have Nginx overwrite incoming forwarding headers in its API location:
+
+```nginx
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+
+Restrict direct access to the API port to the trusted proxy. Verify client IP separation after deploying.
+
 ## Run locally
 
 You need the .NET 10 SDK, Node.js 22.12+ (or 20.19+ on Node 20), and Ollama.
