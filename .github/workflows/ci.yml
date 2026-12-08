@@ -45,6 +45,38 @@ jobs:
           docker push "$api_image"
           docker push "$frontend_image"
 
+      - name: Deploy to EC2
+        shell: bash
+        env:
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          : "${EC2_INSTANCE_ID:?Set the EC2_INSTANCE_ID repository variable}"
+
+          commands=$(jq -n --arg tag "$GITHUB_SHA" '{commands: [
+            "set -eu",
+            ("export IMAGE_TAG=" + $tag),
+            "registry=695511086003.dkr.ecr.eu-north-1.amazonaws.com",
+            "password=$(aws ecr get-login-password --region eu-north-1)",
+            "printf \"%s\" \"$password\" | docker login --username AWS --password-stdin \"$registry\"",
+            "unset password",
+            "docker compose -p popuq -f /root/popuq-compose.yml pull api frontend",
+            "docker compose -p popuq -f /root/popuq-compose.yml up -d --no-deps --wait api frontend"
+          ]}')
+
+          command_id=$(aws ssm send-command \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --parameters "$commands" \
+            --query 'Command.CommandId' \
+            --output text)
+
+          if ! aws ssm wait command-executed \
+            --command-id "$command_id" \
+            --instance-id "$EC2_INSTANCE_ID"; then
+            echo "Deployment did not report success. Check SSM command $command_id."
+            exit 1
+          fi
+
 
   api:
     name: API
