@@ -15,7 +15,7 @@ namespace Dot.Services
 
 		public async Task<ChatResponse> SendMessageAsync(ChatRequest request, CancellationToken cancellationToken = default)
 		{
-			string response = await _aiProvider.GenerateResponseAsync(request.Messages, cancellationToken);
+			string response = await _aiProvider.GenerateResponseAsync(request.Messages, cancellationToken, request.ModelId);
 
 			return new ChatResponse
 			{
@@ -30,7 +30,7 @@ namespace Dot.Services
 
 		public IAsyncEnumerable<ChatChunk> StreamResponseAsync(ChatRequest request, CancellationToken cancellationToken = default)
 		{
-			return _aiProvider.StreamResponseAsync(request.Messages, cancellationToken);
+			return _aiProvider.StreamResponseAsync(request.Messages, cancellationToken, request.ModelId);
 		}
 	}
 }

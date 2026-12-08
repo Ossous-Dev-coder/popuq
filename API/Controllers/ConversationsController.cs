@@ -151,6 +151,10 @@ public sealed class ConversationsController(
 
         var turns = db.ConversationTurns.Where(turn => turn.ConversationId == id);
         var turn = await turns.SingleOrDefaultAsync(item => item.RequestId == message.RequestId, cancellationToken);
+        if (turn?.Answer is null && message.ModelId is { } modelId && !groqOptions.Value.AllowsModel(modelId))
+            return (null, null, Results.Problem(statusCode: StatusCodes.Status400BadRequest,
+                title: "Unsupported model", detail: "This model is unavailable. Choose another model and click Retry."));
+
         if (turn?.Answer is null && message.Content.Length > ConversationContext.MaxMessageLength)
         {
             return (null, null, Results.Problem(statusCode: StatusCodes.Status400BadRequest,
@@ -212,6 +216,7 @@ public sealed class ConversationsController(
             .AsAsyncEnumerable();
         var request = await ConversationContext.BuildAsync(
             turn.Prompt, priorTurns, groqOptions.Value.InputTokenBudget, cancellationToken);
+        request.ModelId = message.ModelId;
 
         return (turn, request, null);
     }
@@ -311,7 +316,7 @@ public sealed class ConversationsController(
 
     private static ChatMessage AssistantMessage(string content) => new() { Role = "assistant", Content = content };
 
-    public sealed record SendConversationMessage(Guid RequestId, [Required] string Content);
+    public sealed record SendConversationMessage(Guid RequestId, [Required] string Content, string? ModelId = null);
     public sealed record ConversationSummary(Guid Id, DateTimeOffset UpdatedAt, string? FirstPrompt);
     public sealed record ConversationTranscript(Guid Id, DateTimeOffset UpdatedAt, List<SavedTurn> Turns, string? NextBefore);
     public sealed record SavedTurn(Guid RequestId, string Prompt, string? Answer,

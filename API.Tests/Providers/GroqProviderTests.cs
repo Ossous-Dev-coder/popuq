@@ -44,12 +44,13 @@ public sealed class GroqProviderTests
         {
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
             Assert.True(body.RootElement.GetProperty("stream").GetBoolean());
+            Assert.Equal("openai/gpt-oss-120b", body.RootElement.GetProperty("model").GetString());
             Assert.Equal(2048, body.RootElement.GetProperty("max_completion_tokens").GetInt32());
             Assert.False(body.RootElement.TryGetProperty("reasoning_format", out _));
             return Reply(frames);
         });
         var chunks = new List<ChatChunk>();
-        await foreach (var chunk in CreateProvider(client).StreamResponseAsync(Messages))
+        await foreach (var chunk in CreateProvider(client).StreamResponseAsync(Messages, modelId: "openai/gpt-oss-120b"))
             chunks.Add(chunk);
 
         Assert.Equal(new ChatChunk[] { new("thinking", "Thinking"), new("answer", "Hello"), new("done", "") }, chunks);

@@ -21,6 +21,10 @@ internal sealed record ChatProviderFailure(int Status, string Title, string Deta
             HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable } =>
                 new(StatusCodes.Status503ServiceUnavailable, "Chat provider busy", "The chat provider is busy right now.",
                     (exception as GroqHttpException)?.RetryAfter),
+            GroqHttpException { StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or
+                HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.UnprocessableEntity } =>
+                new(StatusCodes.Status422UnprocessableEntity, "Model request rejected",
+                    "GroqCloud could not use this model for your request. Choose another model and click Retry."),
             HttpRequestException or IOException or InvalidDataException or JsonException or KeyNotFoundException or InvalidOperationException =>
                 Incomplete,
             _ => null

@@ -7,11 +7,11 @@ namespace Dot.Providers
 		Task<string> GenerateResponseAsync(
 
 			IReadOnlyList<ChatMessage> messages, 
-			CancellationToken cancellationToken = default);
+			CancellationToken cancellationToken = default, string? modelId = null);
 
 		IAsyncEnumerable<ChatChunk> StreamResponseAsync(
 
 			IReadOnlyList<ChatMessage> messages,
-			CancellationToken cancellationToken = default);
+			CancellationToken cancellationToken = default, string? modelId = null);
 	}
 }

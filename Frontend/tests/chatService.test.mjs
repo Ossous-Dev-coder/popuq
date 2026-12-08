@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 const vite = await createServer({ server: { middlewareMode: true } })
 after(() => vite.close())
 
-const { createConversation, getConversation, listConversations, streamReply } = await vite.ssrLoadModule('/src/services/chatService.ts')
+const { createConversation, getChatModels, getConversation, listConversations, streamReply } = await vite.ssrLoadModule('/src/services/chatService.ts')
 const { SessionExpiredError } = await vite.ssrLoadModule('/src/services/api.ts')
 const { isSignedIn, submitCredentials, signOut } = await vite.ssrLoadModule('/src/services/authService.ts')
 
@@ -17,7 +17,7 @@ function mockProtectedFetch(context, handler) {
 }
 
 const conversationId = '1ae2eeec-0782-4640-97ca-257bd61e55a2'
-const message = { requestId: '4f351ad5-d81e-4254-a748-6225d3c9f604', content: 'Follow-up' }
+const message = { requestId: '4f351ad5-d81e-4254-a748-6225d3c9f604', content: 'Follow-up', modelId: 'openai/gpt-oss-120b' }
 const signal = new AbortController().signal
 
 async function readReply(replySignal = signal) {
@@ -29,6 +29,18 @@ async function readReply(replySignal = signal) {
 function events(body) {
   return new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } })
 }
+
+test('loads the model catalog from the chat API', async (context) => {
+  const catalog = {
+    defaultModelId: 'openai/gpt-oss-20b',
+    models: [{ id: 'openai/gpt-oss-20b', name: 'GPT-OSS 20B' }],
+  }
+  const fetch = context.mock.method(globalThis, 'fetch', async () => Response.json(catalog))
+
+  assert.deepEqual(await getChatModels(signal), catalog)
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.match(fetch.mock.calls[0].arguments[0], /\/api\/models$/)
+})
 
 test('streams fragmented SSE, including UTF-8 and CRLF, and sends only the new prompt', async (context) => {
   const bytes = new TextEncoder().encode(
@@ -84,6 +96,22 @@ test('shows the in-progress reply conflict from the API', async (context) => {
   }, { status: 409 }))
 
   await assert.rejects(readReply(), { message: 'This reply is already being generated. Try again shortly.' })
+})
+
+test('shows the model error and can resend the same prompt with a different model', async (context) => {
+  const detail = 'GroqCloud could not use this model for your request. Choose another model and click Retry.'
+  const retry = { ...message, modelId: 'openai/gpt-oss-20b' }
+  const fetch = mockProtectedFetch(context, async (_url, options) =>
+    JSON.parse(options.body).modelId === message.modelId
+      ? Response.json({ detail }, { status: 422 })
+      : events('data: {"type":"done","content":""}\n\n'))
+
+  await assert.rejects(readReply(), { message: detail })
+  for await (const chunk of streamReply(conversationId, retry, signal)) {
+    assert.equal(chunk.type, 'done')
+  }
+  const sent = fetch.mock.calls.filter(({ arguments: [url] }) => url.endsWith('/messages/stream'))
+  assert.deepEqual(sent.map(({ arguments: [, options] }) => JSON.parse(options.body)), [message, retry])
 })
 
 test('shows a retry time for rate-limited login and signup', async (context) => {
