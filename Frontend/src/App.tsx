@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AuthForm } from './components/AuthForm'
+import { LandingPage } from './components/LandingPage'
 import { Button } from './components/ui/button'
 import { isSignedIn, signOut } from './services/authService'
 import { ChatHeader } from './components/chat/ChatHeader'
@@ -15,6 +16,8 @@ type Session = 'checking' | 'unavailable' | 'signed-in' | 'signed-out' | 'expire
 
 export default function App() {
   const [session, setSession] = useState<Session>('checking')
+  const [view, setView] = useState<'home' | 'login' | 'register'>('home')
+  const [returningHome, setReturningHome] = useState(false)
 
   useEffect(() => {
     if (session !== 'checking') return
@@ -31,23 +34,51 @@ export default function App() {
   }, [session])
 
   if (session === 'signed-in') {
-    return <Chat onSessionExpired={() => setSession('expired')} onSignedOut={() => setSession('signed-out')} />
+    return (
+      <Chat
+        onSessionExpired={() => setSession('expired')}
+        onSignedOut={() => {
+          setView('login')
+          setSession('signed-out')
+        }}
+      />
+    )
   }
 
-  if (session === 'checking' || session === 'unavailable') {
+  if (session === 'checking') {
     return (
-      <main className="grid min-h-dvh place-content-center justify-items-center gap-4 p-4 text-center">
-        {session === 'checking' ? <p role="status">Checking your session…</p> : (
-          <>
-            <p role="alert">Could not check your session.</p>
-            <Button onClick={() => setSession('checking')}>Try again</Button>
-          </>
-        )}
+      <main className="grid min-h-dvh place-content-center p-4 text-center">
+        <p role="status">Checking your session…</p>
       </main>
     )
   }
 
-  return <AuthForm expired={session === 'expired'} onSignedIn={() => setSession('signed-in')} />
+  if (session !== 'expired' && view === 'home') {
+    return (
+      <>
+        {session === 'unavailable' && (
+          <div className="flex flex-wrap items-center justify-center gap-3 border-b border-line bg-panel px-4 py-2">
+            <p role="alert" className="text-sm text-muted">Could not check your session.</p>
+            <Button variant="outline" onClick={() => setSession('checking')}>Try again</Button>
+          </div>
+        )}
+        <LandingPage focusHeading={returningHome} onSignIn={() => setView('login')} onRegister={() => setView('register')} />
+      </>
+    )
+  }
+
+  return (
+    <AuthForm
+      expired={session === 'expired'}
+      initiallyRegistering={session !== 'expired' && view === 'register'}
+      onBackHome={() => {
+        if (session === 'expired') setSession('signed-out')
+        setReturningHome(true)
+        setView('home')
+      }}
+      onSignedIn={() => setSession('signed-in')}
+    />
+  )
 }
 
 function Chat({ onSessionExpired, onSignedOut }: { onSessionExpired: () => void; onSignedOut: () => void }) {
