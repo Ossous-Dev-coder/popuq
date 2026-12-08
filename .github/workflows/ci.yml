@@ -26,6 +26,25 @@ jobs:
       - name: Check AWS identity
         run: aws sts get-caller-identity
 
+      - uses: actions/checkout@v6
+
+      - name: Build and push images
+        shell: bash
+        env:
+          ECR_REGISTRY: 695511086003.dkr.ecr.eu-north-1.amazonaws.com
+        run: |
+          aws ecr get-login-password |
+            docker login --username AWS --password-stdin "$ECR_REGISTRY"
+
+          api_image="$ECR_REGISTRY/popuq-api:$GITHUB_SHA"
+          frontend_image="$ECR_REGISTRY/popuq-frontend:$GITHUB_SHA"
+
+          docker build -t "$api_image" -f API/Dockerfile API
+          docker build -t "$frontend_image" -f Frontend/Dockerfile Frontend
+
+          docker push "$api_image"
+          docker push "$frontend_image"
+
 
   api:
     name: API
