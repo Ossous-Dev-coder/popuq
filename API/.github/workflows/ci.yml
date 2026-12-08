@@ -12,6 +12,21 @@ permissions:
   contents: read
 
 jobs:
+
+  aws-auth:
+    name: Verify AWS credentials
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [api, frontend]
+    runs-on: ubuntu-latest
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: eu-north-1
+    steps:
+      - name: Check AWS identity
+        run: aws sts get-caller-identity
+
+
   api:
     name: API
     runs-on: ubuntu-latest
