@@ -6,6 +6,9 @@ public sealed class GroqOptions
 
     public string Model { get; set; } = string.Empty;
     public int TimeoutSeconds { get; set; } = 180;
+    public int MaxCompletionTokens { get; set; } = 4096;
+    public int ContextTokenBudget { get; set; } = 49_152;
 
-    
+    // Reserve room for the provider's chat template in addition to the completion.
+    public long InputTokenBudget => (long)ContextTokenBudget - MaxCompletionTokens - 1024;
 }

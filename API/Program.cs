@@ -6,12 +6,14 @@ using Dot.Providers;
 using Dot.Services;
 using System.Net;
 using Microsoft.AspNetCore.HttpOverrides;
+using Dot.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 
 builder.Services.AddControllersWithViews();
+builder.Services.AddApiRateLimits(builder.Configuration);
 builder.Services.AddOpenApi();
 builder.Services.AddDbContext<DotDbContext>(options =>
 {
@@ -46,6 +48,9 @@ builder.Services.AddOptions<GroqOptions>()
     .BindConfiguration(GroqOptions.SectionName)
     .Validate(options => !string.IsNullOrWhiteSpace(options.Model), "Groq:Model is required.")
     .Validate(options => options.TimeoutSeconds > 0, "Groq:TimeoutSeconds must be positive.")
+    .Validate(options => options.MaxCompletionTokens > 0, "Groq:MaxCompletionTokens must be positive.")
+    .Validate(options => options.InputTokenBudget >= ConversationContext.MinimumInputBudget,
+        "Groq:ContextTokenBudget must leave room for a maximum-length prompt, the completion, and provider overhead.")
     .ValidateOnStart();
 
 builder.Services.AddHttpClient<IAIProvider, GroqProvider>((services, client) =>
@@ -78,7 +83,8 @@ if (!string.IsNullOrWhiteSpace(proxyAddress))
 {
 	var forwardedHeaders = new ForwardedHeadersOptions
 	{
-		ForwardedHeaders = ForwardedHeaders.XForwardedProto
+		ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedFor,
+		ForwardLimit = 1
 	};
 
 	forwardedHeaders.KnownProxies.Add(IPAddress.Parse(proxyAddress));
@@ -86,8 +92,10 @@ if (!string.IsNullOrWhiteSpace(proxyAddress))
 }
 
 app.UseHttpsRedirection();
+app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 
 app.Run();

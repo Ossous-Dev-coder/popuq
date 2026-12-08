@@ -154,12 +154,15 @@ function Chat({ onSessionExpired, onSignedOut }: { onSessionExpired: () => void;
           </div>
         )}
         {!opening && !openError && (messages.length ? (
-          <MessageList messages={messages} liveReply={liveReply} error={error} onRetry={() => { if (!signingOut) chat.retry() }} />
+          <MessageList messages={messages} liveReply={liveReply} error={error} onRetry={chat.retry}
+            viewport={main} hasOlder={chat.hasOlder} loadingOlder={chat.loadingOlder} olderError={chat.olderError}
+            onLoadOlder={chat.loadOlder} disabled={signingOut} />
         ) : (
           <WelcomeScreen onPrompt={sendMessage} />
         ))}
       </main>
-      <ChatInput value={draft} onChange={setDraft} onSend={() => sendMessage(draft)} blocked={Boolean(signingOut || opening || openError || liveReply || error)} />
+      <ChatInput value={draft} onChange={setDraft} onSend={() => sendMessage(draft)}
+        blocked={Boolean(signingOut || opening || openError || liveReply || error || chat.loadingOlder)} />
     </div>
   )
 }

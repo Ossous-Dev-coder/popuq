@@ -66,6 +66,54 @@ test('reports upstream failures with their HTTP status', async (context) => {
   await assert.rejects(readReply(), /HTTP 503/)
 })
 
+test('shows structured provider failures and their retry delay', async (context) => {
+  let response = Response.json({ detail: 'The chat provider is busy right now.' }, {
+    status: 503,
+    headers: { 'Retry-After': '30' },
+  })
+  mockProtectedFetch(context, async () => response)
+  await assert.rejects(readReply(), { message: 'The chat provider is busy right now. Try again in 30 seconds.' })
+
+  response = Response.json({ detail: 'The chat provider took too long to respond.' }, { status: 504 })
+  await assert.rejects(readReply(), { message: 'The chat provider took too long to respond. Try again.' })
+})
+test('shows the in-progress reply conflict from the API', async (context) => {
+  mockProtectedFetch(context, async () => Response.json({
+    title: 'Reply already in progress',
+    detail: 'This reply is already being generated. Try again shortly.',
+  }, { status: 409 }))
+
+  await assert.rejects(readReply(), { message: 'This reply is already being generated. Try again shortly.' })
+})
+
+test('shows a retry time for rate-limited login and signup', async (context) => {
+  mockProtectedFetch(context, async (url) => new Response(null, {
+    status: 429,
+    headers: { 'Retry-After': url.endsWith('/login') ? '30' : '3600' },
+  }))
+  await assert.rejects(submitCredentials('login', 'test@example.com', 'password'), {
+    message: 'Too many sign-in attempts. Try again in 30 seconds.',
+  })
+  await assert.rejects(submitCredentials('register', 'test@example.com', 'password'), {
+    message: 'Too many signup attempts. Try again in 1 hour.',
+  })
+})
+
+test('explains chat rate limits and allows retrying the same message', async (context) => {
+  let response = new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
+  const fetch = mockProtectedFetch(context, async () => response)
+  await assert.rejects(readReply(), { message: 'Chat is busy right now. Try again in 1 minute.' })
+
+  response = new Response(null, { status: 429 })
+  await assert.rejects(readReply(), { message: 'Chat is busy right now. Try again shortly.' })
+
+  response = events('data: {"type":"done","content":""}\n\n')
+  assert.deepEqual(await readReply(), [{ type: 'done', content: '' }])
+  for (const { arguments: [url, options] } of fetch.mock.calls) {
+    if (url.endsWith('/messages/stream')) assert.deepEqual(JSON.parse(options.body), message)
+  }
+})
+
 test('rejects invalid events and non-stream responses', async (context) => {
   let reply = events('data: {"type":"answer"}\n\n')
   mockProtectedFetch(context, async () => reply)
@@ -163,4 +211,17 @@ test('reports stream errors and keeps the same request ID on retry', async (cont
   assert.equal((await readReply())[0].content, 'Saved reply')
   assert.deepEqual(JSON.parse(fetch.mock.calls[1].arguments[1].body), message)
   assert.deepEqual(JSON.parse(fetch.mock.calls[3].arguments[1].body), message)
+})
+
+test('passes the transcript cursor through as an exact string', async (context) => {
+  const cursor = '9223372036854775806'
+  const page = { id: conversationId, updatedAt: '2026-12-04T00:00:00Z', turns: [], nextBefore: null }
+  context.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.ok(url.endsWith(`/api/conversations/${conversationId}?before=${cursor}`))
+    assert.equal(options.signal, signal)
+    assert.equal(options.cache, 'no-store')
+    return Response.json(page)
+  })
+
+  assert.deepEqual(await getConversation(conversationId, signal, cursor), page)
 })

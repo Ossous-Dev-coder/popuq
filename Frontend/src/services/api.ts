@@ -2,6 +2,23 @@ const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/,
 
 export class SessionExpiredError extends Error {}
 
+export function retryableError(response: Response, message: string, fallback = 'Try again shortly.') {
+  const retryAfter = response.headers.get('Retry-After')?.trim()
+  const seconds = !retryAfter ? NaN : /^\d+$/.test(retryAfter)
+    ? Number(retryAfter)
+    : Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000)
+
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return new Error(`${message} ${fallback}`)
+
+  const [amount, unit] = seconds >= 3600
+    ? [Math.ceil(seconds / 3600), 'hour']
+    : seconds >= 60
+      ? [Math.ceil(seconds / 60), 'minute']
+      : [seconds, 'second']
+
+  return new Error(`${message} Try again in ${amount} ${unit}${amount === 1 ? '' : 's'}.`)
+}
+
 export async function apiFetch(path: string, options?: RequestInit) {
   try {
     return await fetch(`${baseUrl}/api${path}`, {

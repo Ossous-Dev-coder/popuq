@@ -1,6 +1,7 @@
 export type ChatRole = 'user' | 'assistant'
 
 export interface ChatMessage {
+  requestId: string
   role: ChatRole
   content: string
   thinking?: string
@@ -26,4 +27,5 @@ export interface ConversationTranscript {
   id: string
   updatedAt: string
   turns: { requestId: string; prompt: string; answer: string | null }[]
+  nextBefore: string | null
 }

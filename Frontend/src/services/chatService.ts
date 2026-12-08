@@ -1,6 +1,6 @@
 import type { ChatChunk, ConversationSummary, ConversationTranscript, SendMessage } from '../types/chat'
 
-import { apiFetch, postJson, SessionExpiredError } from './api'
+import { apiFetch, postJson, retryableError, SessionExpiredError } from './api'
 const interrupted = 'Popuq’s reply was interrupted. Try again.'
 
 function parseChunk(data: string): ChatChunk {
@@ -33,6 +33,14 @@ export async function* streamReply(
     'text/event-stream',
   )
   if (response.status === 401) throw new SessionExpiredError()
+  if (response.status === 429) throw retryableError(response, 'Chat is busy right now.')
+  if (response.status === 409 || [502, 503, 504].includes(response.status)) {
+    const problem = await response.json().catch(() => null)
+    if (typeof problem?.detail === 'string' && problem.detail) {
+      if (response.status === 409) throw new Error(problem.detail)
+      throw retryableError(response, problem.detail, 'Try again.')
+    }
+  }
 
   if (!response.ok) {
     const detail = response.status >= 500 ? 'Popuq is having trouble responding' : 'Popuq could not accept this request'
@@ -99,8 +107,10 @@ export async function listConversations(offset: number, limit: number, signal: A
   return readConversationResponse<ConversationSummary[]>(response, 'load chat history')
 }
 
-export async function getConversation(id: string, signal: AbortSignal) {
-  const response = await apiFetch(`/conversations/${encodeURIComponent(id)}`, { signal, cache: 'no-store' })
+export async function getConversation(id: string, signal: AbortSignal, before?: string) {
+  const path = `/conversations/${encodeURIComponent(id)}`
+  const query = before === undefined ? '' : `?${new URLSearchParams({ before })}`
+  const response = await apiFetch(path + query, { signal, cache: 'no-store' })
   return readConversationResponse<ConversationTranscript>(response, 'open this chat')
 }
 
