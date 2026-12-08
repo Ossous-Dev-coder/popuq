@@ -21,7 +21,8 @@ namespace Dot.Controllers;
 [AutoValidateAntiforgeryToken]
 [Route("api/conversations")]
 public sealed class ConversationsController(
-    DotDbContext db, IChatService chatService, IOptions<GroqOptions> groqOptions) : ControllerBase
+    DotDbContext db, IChatService chatService, IOptions<GroqOptions> groqOptions,
+    ILogger<ConversationsController> logger) : ControllerBase
 {
     private IQueryable<Conversation> OwnedConversations =>
         db.Conversations.Where(conversation => conversation.OwnerId == User.FindFirstValue(ClaimTypes.NameIdentifier));
@@ -99,7 +100,17 @@ public sealed class ConversationsController(
         if (turn.Answer is { } savedAnswer)
             return Results.Ok(new ChatResponse { Message = AssistantMessage(savedAnswer) });
 
-        var response = await chatService.SendMessageAsync(result.Request!, cancellationToken);
+        ChatResponse response;
+        try
+        {
+            response = await chatService.SendMessageAsync(result.Request!, cancellationToken);
+        }
+        catch (Exception error) when (ChatProviderFailure.From(error, cancellationToken) is { } failure)
+        {
+            LogProviderFailure(failure, error);
+            return ProviderProblem(failure);
+        }
+
         var answer = await Complete(turn, response.Message.Content, cancellationToken);
         return Results.Ok(new ChatResponse { Message = AssistantMessage(answer) });
     }
@@ -112,7 +123,21 @@ public sealed class ConversationsController(
         if (result.Error is not null)
             return result.Error;
 
-        return TypedResults.ServerSentEvents(StreamAnswer(result.Turn!, result.Request, cancellationToken));
+        var turn = result.Turn!;
+        IAsyncEnumerator<ChatChunk>? chunks = null;
+        if (result.Request is not null)
+        {
+            // Read the first event before committing the HTTP status and content type.
+            chunks = chatService.StreamResponseAsync(result.Request, cancellationToken).GetAsyncEnumerator(cancellationToken);
+            Response.RegisterForDisposeAsync(chunks);
+            var failure = await ReadProviderChunk(chunks, cancellationToken);
+            if (failure is not null)
+                return ProviderProblem(failure);
+            if (chunks.Current.type == "done")
+                return ProviderProblem(ChatProviderFailure.Incomplete);
+        }
+
+        return TypedResults.ServerSentEvents(StreamAnswer(turn, chunks, cancellationToken));
     }
 
     private async Task<(ConversationTurn? Turn, ChatRequest? Request, IResult? Error)> Prepare(
@@ -162,6 +187,25 @@ public sealed class ConversationsController(
             return (turn, null, null);
 
         await UpdateActivity(id, turn.CreatedAt, cancellationToken);
+
+        // Keep the lock through generation and the answer commit on both message routes.
+        // Request disposal rolls the transaction back if generation fails or the client disconnects.
+        var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        Response.RegisterForDisposeAsync(transaction);
+        var claimed = await db.Database
+            .SqlQuery<bool>($"SELECT pg_try_advisory_xact_lock({turn.Id}) AS \"Value\"")
+            .SingleAsync(cancellationToken);
+
+        await db.Entry(turn).ReloadAsync(cancellationToken);
+        if (turn.Answer is not null)
+            return (turn, null, null);
+        if (!claimed)
+        {
+            return (null, null, Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "Reply already in progress",
+                detail: "This reply is already being generated. Try again shortly."));
+        }
+
         var priorTurns = turns.AsNoTracking()
             .Where(item => item.Id < turn.Id && item.Answer != null)
             .OrderByDescending(item => item.Id)
@@ -173,7 +217,7 @@ public sealed class ConversationsController(
     }
 
     private async IAsyncEnumerable<ChatChunk> StreamAnswer(
-        ConversationTurn turn, ChatRequest? request, [EnumeratorCancellation] CancellationToken cancellationToken)
+        ConversationTurn turn, IAsyncEnumerator<ChatChunk>? chunks, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         if (turn.Answer is { } savedAnswer)
         {
@@ -183,11 +227,18 @@ public sealed class ConversationsController(
         }
 
         var answer = new StringBuilder();
-        await foreach (var chunk in chatService.StreamResponseAsync(request!, cancellationToken))
+        while (true)
         {
+            var chunk = chunks!.Current;
             if (chunk.type == "done")
             {
                 var generated = answer.ToString();
+                if (string.IsNullOrWhiteSpace(generated))
+                {
+                    yield return ProviderErrorEvent(ChatProviderFailure.Incomplete);
+                    yield break;
+                }
+
                 var saved = await Complete(turn, generated, cancellationToken);
                 if (saved == generated)
                     yield return chunk;
@@ -200,15 +251,47 @@ public sealed class ConversationsController(
                 answer.Append(chunk.content);
 
             yield return chunk;
+            var failure = await ReadProviderChunk(chunks, cancellationToken);
+            if (failure is not null)
+            {
+                yield return ProviderErrorEvent(failure);
+                yield break;
+            }
         }
-
-        yield return new ChatChunk("error", "The response ended before completion. Retry the message.");
     }
+
+    private async Task<ChatProviderFailure?> ReadProviderChunk(
+        IAsyncEnumerator<ChatChunk> chunks, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await chunks.MoveNextAsync() ? null : ChatProviderFailure.Incomplete;
+        }
+        catch (Exception error) when (ChatProviderFailure.From(error, cancellationToken) is { } failure)
+        {
+            LogProviderFailure(failure, error);
+            return failure;
+        }
+    }
+
+    private IResult ProviderProblem(ChatProviderFailure failure)
+    {
+        if (failure.RetryAfter is { TotalSeconds: > 0 } delay)
+            Response.Headers.RetryAfter = Math.Ceiling(delay.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+
+        return Results.Problem(statusCode: failure.Status, title: failure.Title, detail: failure.Detail);
+    }
+
+    private static ChatChunk ProviderErrorEvent(ChatProviderFailure failure) =>
+        new("error", $"{failure.Detail} Try again.");
+
+    private void LogProviderFailure(ChatProviderFailure failure, Exception error) =>
+        logger.LogWarning("Chat provider failure {Status} ({ErrorType}) for request {TraceId}",
+            failure.Status, error.GetType().Name, HttpContext.TraceIdentifier);
 
     private async Task<string> Complete(ConversationTurn turn, string answer, CancellationToken cancellationToken)
     {
         var answeredAt = DateTimeOffset.UtcNow;
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var updated = await db.ConversationTurns
             .Where(item => item.Id == turn.Id && item.Answer == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Answer, answer)
@@ -216,7 +299,7 @@ public sealed class ConversationsController(
         if (updated == 1)
             await UpdateActivity(turn.ConversationId, answeredAt, cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+        await db.Database.CommitTransactionAsync(cancellationToken);
         return updated == 1 ? answer : await db.ConversationTurns.Where(item => item.Id == turn.Id)
             .Select(item => item.Answer!).SingleAsync(cancellationToken);
     }

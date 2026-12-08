@@ -94,7 +94,7 @@ public sealed class GroqProviderTests
     public async Task PreservesUpstreamFailureStatus(HttpStatusCode status)
     {
         using var client = CreateClient((_, _) => Task.FromResult(new HttpResponseMessage(status)));
-        var error = await Assert.ThrowsAsync<HttpRequestException>(
+        var error = await Assert.ThrowsAnyAsync<HttpRequestException>(
             () => CreateProvider(client).GenerateResponseAsync(Messages));
         Assert.Equal(status, error.StatusCode);
     }

@@ -50,6 +50,14 @@ New chat messages are limited to 12,000 characters. Groq can generate up to 4,09
 
 `GET /api/conversations/{id}` returns the latest 25 turns by default. Pass `limit` from 1 to 100 to change the page size. Each page is ordered oldest to newest. When `nextBefore` is present, pass its string value as the `before` query parameter to fetch the next older page. A null cursor means there are no older turns.
 
+## Chat retries
+
+Use the same request ID and message text when retrying a turn. Both chat routes share a PostgreSQL transaction-level lock for the turn. An attempt that reaches the API while the same turn is generating can receive HTTP 409. Once the answer is saved, the same request ID replays it. Each active generation holds a database connection until its transaction ends.
+
+Set `DOT_TEST_POSTGRES` to a disposable PostgreSQL connection string to run the chat retry integration tests. The tests apply migrations and seed test conversations in that database.
+
+Provider errors before streaming return HTTP problem details. A provider timeout returns 504, upstream throttling or unavailability returns 503 with `Retry-After` when known, and other provider or response failures return 502. If a stream has started, a provider failure ends it with an `error` event. Failed attempts leave the turn pending so the same request ID can be retried.
+
 ## Run locally
 
 You need the .NET 10 SDK, Node.js 22.12+ (or 20.19+ on Node 20), and Ollama.

@@ -2,7 +2,7 @@ const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/,
 
 export class SessionExpiredError extends Error {}
 
-export function rateLimitError(response: Response, message: string, fallback = 'Try again shortly.') {
+export function retryableError(response: Response, message: string, fallback = 'Try again shortly.') {
   const retryAfter = response.headers.get('Retry-After')?.trim()
   const seconds = !retryAfter ? NaN : /^\d+$/.test(retryAfter)
     ? Number(retryAfter)

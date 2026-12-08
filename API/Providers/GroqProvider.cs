@@ -1,6 +1,7 @@
 using Dot.Config;
 using Dot.DTOs;
 using Microsoft.Extensions.Options;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
@@ -16,7 +17,7 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
     {
         using var request = CreateRequest(messages, stream: false);
         using var response = await httpClient.SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        EnsureSuccess(response);
 
         var result = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
         var choice = result.GetProperty("choices")[0];
@@ -39,7 +40,7 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
 
         using var request = CreateRequest(messages, stream: true);
         using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        response.EnsureSuccessStatusCode();
+        EnsureSuccess(response);
         using var stream = await response.Content.ReadAsStreamAsync(token);
         using var reader = new StreamReader(stream);
         var reachedLimit = false;
@@ -91,6 +92,17 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
         && reason.ValueKind == JsonValueKind.String
         && reason.ValueEquals("length");
 
+    private static void EnsureSuccess(HttpResponseMessage response)
+    {
+        if (response.IsSuccessStatusCode)
+            return;
+
+        var header = response.Headers.RetryAfter;
+        var retryAfter = header?.Delta
+            ?? (header?.Date is { } date ? date - DateTimeOffset.UtcNow : null);
+        throw new GroqHttpException(response.StatusCode, retryAfter);
+    }
+
     private HttpRequestMessage CreateRequest(IReadOnlyList<ChatMessage> messages, bool stream)
     {
         var body = new { model = options.Value.Model, messages, stream, max_completion_tokens = options.Value.MaxCompletionTokens };
@@ -100,4 +112,10 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
             Content = JsonContent.Create(body)
         };
     }
+}
+
+internal sealed class GroqHttpException(HttpStatusCode status, TimeSpan? retryAfter)
+    : HttpRequestException($"Groq returned HTTP {(int)status}.", null, status)
+{
+    public TimeSpan? RetryAfter { get; } = retryAfter;
 }

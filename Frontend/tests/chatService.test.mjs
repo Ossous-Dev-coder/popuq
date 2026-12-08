@@ -66,6 +66,26 @@ test('reports upstream failures with their HTTP status', async (context) => {
   await assert.rejects(readReply(), /HTTP 503/)
 })
 
+test('shows structured provider failures and their retry delay', async (context) => {
+  let response = Response.json({ detail: 'The chat provider is busy right now.' }, {
+    status: 503,
+    headers: { 'Retry-After': '30' },
+  })
+  mockProtectedFetch(context, async () => response)
+  await assert.rejects(readReply(), { message: 'The chat provider is busy right now. Try again in 30 seconds.' })
+
+  response = Response.json({ detail: 'The chat provider took too long to respond.' }, { status: 504 })
+  await assert.rejects(readReply(), { message: 'The chat provider took too long to respond. Try again.' })
+})
+test('shows the in-progress reply conflict from the API', async (context) => {
+  mockProtectedFetch(context, async () => Response.json({
+    title: 'Reply already in progress',
+    detail: 'This reply is already being generated. Try again shortly.',
+  }, { status: 409 }))
+
+  await assert.rejects(readReply(), { message: 'This reply is already being generated. Try again shortly.' })
+})
+
 test('shows a retry time for rate-limited login and signup', async (context) => {
   mockProtectedFetch(context, async (url) => new Response(null, {
     status: 429,
