@@ -1,81 +1,162 @@
-# Dot
+<p align="center">
+  <img src="Frontend/public/popuq-logo.png" width="72" height="72" alt="Popuq logo">
+</p>
+<h1 align="center">Popuq</h1>
+<p align="center">A free chat app for open-weight AI models.</p>
+<p align="center">
+  <a href="https://github.com/Ossous-Dev-coder/popuq/actions/workflows/ci.yml"><img src="https://github.com/Ossous-Dev-coder/popuq/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status on main"></a>
+</p>
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#models">Models</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#project-structure">Project structure</a> ·
+  <a href="#tests-and-ci">Tests and CI</a>
+</p>
 
-Dot is a local AI chatbot built with React, ASP.NET Core, and Ollama. It supports follow-up questions and Markdown replies with highlighted code. Conversations reset when you reload the page.
+![Landing page with a sample coding conversation](docs/screenshots/landing.jpg)
 
-## Backend authentication
+## Features
 
-Set `ConnectionStrings__Dot` to your PostgreSQL connection string and `GROQ_API_KEY` to your API key in the environment. Apply the Identity migration and run the HTTPS profile.
+- **Switch models in the same conversation.** Pick a model next to Send. If a model rejects a request, choose another and retry the same prompt.
+- **Read replies as they arrive.** Popuq streams text, renders tables, highlights code, and keeps your reading position while the reply grows.
+- **Return to saved conversations.** Sign in to reopen your chats. Older messages load in pages.
+
+![Chat workspace with saved conversations in the sidebar, a Markdown table in the reply, and the model picker in the composer](docs/screenshots/chat.jpg)
+
+## Models
+
+Popuq sends prompts to GroqCloud. The three models ship with downloadable weights under Apache 2.0. Model availability depends on the GroqCloud project behind the API key.
+
+| Model | Where to start |
+| --- | --- |
+| **GPT-OSS 20B** · Default | Quick explanations, outlines, and short drafts. |
+| **GPT-OSS 120B** | Multi-step coding and more detailed reasoning. |
+| **Qwen3.8 27B** | Multilingual writing and another perspective on code. |
+
+[OpenAI GPT-OSS model card](https://openai.com/index/gpt-oss-model-card/) · [Qwen3.8 27B model card](https://huggingface.co/Qwen/Qwen3.8-27B)
+
+## Quick start
+
+You’ll need the **.NET 10 SDK**, **Node.js 24**, **PostgreSQL**, and a [GroqCloud API key](https://console.groq.com/keys). The commands below use PowerShell 7. Docker is optional if you already have a PostgreSQL database and credentials.
+
+### 1. Clone the repository
+
+```powershell
+git clone https://github.com/Ossous-Dev-coder/popuq.git
+cd popuq
+```
+
+### 2. Set up PostgreSQL and the API
+
+To start a local PostgreSQL 18 database with Docker, run the following once. It binds PostgreSQL to localhost and stores its data in a named volume. On later runs, start the same container with `docker start popuq-dev-db`. [PostgreSQL on Docker](https://docs.docker.com/guides/postgresql/immediate-setup-and-data-persistence/)
+
+```powershell
+$env:POSTGRES_PASSWORD = [Guid]::NewGuid().ToString('N')
+docker run -d --name popuq-dev-db --publish 127.0.0.1:55432:5432 `
+  --env POSTGRES_USER=popuq --env POSTGRES_DB=popuq --env POSTGRES_PASSWORD `
+  --volume popuq-dev-data:/var/lib/postgresql postgres:18
+
+dotnet user-secrets set "ConnectionStrings:Dot" `
+  "Host=localhost;Port=55432;Database=popuq;Username=popuq;Password=$env:POSTGRES_PASSWORD" `
+  --project API/Dot.csproj
+Remove-Item Env:POSTGRES_PASSWORD
+```
+
+If you already have a database, set `ConnectionStrings:Dot` with your own connection string instead. Keep your database credentials and Groq key in local user secrets or environment variables.
+
+```powershell
+dotnet user-secrets set "GROQ_API_KEY" (Read-Host "Groq API key" -MaskInput) --project API/Dot.csproj
+dotnet dev-certs https --trust
+```
+
+Install the EF Core CLI once if `dotnet ef --version` is unavailable.
 
 ```powershell
 dotnet tool install --global dotnet-ef --version 10.0.15
-dotnet ef database update --project API/Dot.csproj
+```
+
+After PostgreSQL is ready, apply migrations and start the API.
+
+```powershell
+dotnet ef database update --project API/Dot.csproj -- --environment Development
 dotnet run --project API/Dot.csproj --launch-profile https
 ```
 
-Fetch `GET /api/auth/csrf` and send its token as the `X-CSRF-TOKEN` header on POST requests, keeping the cookies in the same client. Register and log in with a JSON body containing `email` and `password`. Fetch a fresh CSRF token after login. Both chat endpoints require the session cookie and a CSRF token. The React sign-in flow and chat history are still pending.
+The API listens on HTTPS port 7165. Open the [development Swagger UI](https://localhost:7165/swagger) to browse its routes.
 
-With a disposable PostgreSQL database and the API running, run `./API.Tests/Test-Authentication.ps1 -BaseUrl https://localhost:7165` in PowerShell 7.
+### 3. Start the frontend
 
-## API rate limits
+In a second terminal, from the repository root:
 
-| Configuration key under `RateLimits` | Default | Scope |
-| --- | --- | --- |
-| `LoginPerMinute` | 10 | Per client IP |
-| `RegistrationPerHour` | 5 | Per client IP |
-| `ChatPerMinutePerUser` | 10 | Per authenticated account across both message routes |
-| `ConcurrentChatPerUser` | 1 | Per authenticated account across both message routes |
-| `ConcurrentChatTotal` | 8 | Across all accounts and both message routes |
-| `ChatRequestsPer24Hours` | 500 | Across all accounts and both message routes |
-
-Override a limit with an environment variable such as `RateLimits__ChatRequestsPer24Hours=250`. Rejected requests receive HTTP 429 and include `Retry-After` when the limiter can estimate a retry time. Chat requests are rejected immediately at capacity, and a stream holds its concurrency slot until the request ends.
-
-The 24-hour allowance uses a fixed window and counts requests admitted by the limiter, including replays of saved replies and requests that fail downstream. The allowance is local to the API process and resets when it restarts. Use a shared limiter for multiple replicas and a separate budget control for token usage or spending.
-
-For a direct Internet-facing Nginx proxy, set `ReverseProxy__KnownProxy` to the proxy IP as seen by the API, and have Nginx overwrite incoming forwarding headers in its API location:
-
-```nginx
-proxy_set_header X-Forwarded-For $remote_addr;
-proxy_set_header X-Forwarded-Proto $scheme;
+```powershell
+cd Frontend
+npm ci
+npm run dev
 ```
 
-Restrict direct access to the API port to the trusted proxy. Verify client IP separation after deploying.
+Open [http://localhost:5173](http://localhost:5173), create an account, and sign in. Vite proxies `/api` to the HTTPS API by default. Use `DOT_API_PROXY_TARGET` if your API runs on another port and leave `VITE_API_BASE_URL` empty when using the proxy.
 
-## Chat message and reply limits
+## Project structure
 
-New chat messages are limited to 12,000 characters. Groq can generate up to 4,096 completion tokens per reply by default. Set `Groq__MaxCompletionTokens` to override that value. If Groq reports that it reached the completion limit, Popuq keeps the available reply text and adds a notice.
+| Path | What it contains |
+| --- | --- |
+| [`Frontend/`](Frontend/) | React and TypeScript UI built with Vite and Tailwind CSS. |
+| [`API/`](API/) | ASP.NET Core API, Identity authentication, GroqCloud integration, and EF Core migrations. |
+| [`API.Tests/`](API.Tests/) | Backend tests and the PowerShell authentication smoke test. |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | GitHub Actions checks and AWS deployment. |
 
-`Groq__ContextTokenBudget` defaults to 49,152. The API subtracts the completion limit and 1,024 tokens for provider overhead, then fits the new message and as many recent complete turns as it can into the remaining input budget. It estimates input conservatively using UTF-8 bytes plus an allowance for each message. Use a context budget within the configured model's context window. Older turns are still available in the saved transcript.
+The browser calls the ASP.NET Core API using an authenticated session cookie. The API stores accounts and conversation turns in PostgreSQL, sends recent conversation context to GroqCloud, and streams the reply back as server-sent events. The Groq key stays on the server.
 
-## Conversation transcripts
+### Configuration
 
-`GET /api/conversations/{id}` returns the latest 25 turns by default. Pass `limit` from 1 to 100 to change the page size. Each page is ordered oldest to newest. When `nextBefore` is present, pass its string value as the `before` query parameter to fetch the next older page. A null cursor means there are no older turns.
+| Environment variable | Purpose |
+| --- | --- |
+| `ConnectionStrings__Dot` | PostgreSQL connection string. Equivalent to `ConnectionStrings:Dot` in user secrets. |
+| `GROQ_API_KEY` | Server-side GroqCloud API key. |
+| `Groq__Model` | Default model ID. Defaults to `openai/gpt-oss-20b`. |
+| `Groq__MaxCompletionTokens` | Maximum tokens per reply. Defaults to 4,096. |
+| `Groq__ContextTokenBudget` | Context budget before reserving room for the reply and provider overhead. Defaults to 49,152. |
+| `ReverseProxy__KnownProxy` | IP address from which the API accepts forwarded client and scheme headers. |
 
-## Chat retries
+The model menu is configured under `Groq:ChatModels` in [`API/appsettings.json`](API/appsettings.json). The API limits prompts to 12,000 characters and selects recent complete turns that fit within the configured context budget. Older turns remain in the saved transcript.
 
-Use the same request ID and message text when retrying a turn. Both chat routes share a PostgreSQL transaction-level lock for the turn. An attempt that reaches the API while the same turn is generating can receive HTTP 409. Once the answer is saved, the same request ID replays it. Each active generation holds a database connection until its transaction ends.
+<details>
+<summary>API routes and rate limits</summary>
 
-Set `DOT_TEST_POSTGRES` to a disposable PostgreSQL connection string to run the chat retry integration tests. The tests apply migrations and seed test conversations in that database.
+Use the development Swagger UI to explore the API. Obtain a CSRF token from `GET /api/auth/csrf` before sending POST requests and pass it in `X-CSRF-TOKEN` with the associated cookies. Fetch a fresh token after signing in.
 
-Provider errors before streaming return HTTP problem details. A provider timeout returns 504, upstream throttling or unavailability returns 503 with `Retry-After` when known, and other provider or response failures return 502. If a stream has started, a provider failure ends it with an `error` event. Failed attempts leave the turn pending so the same request ID can be retried.
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/models` | Get the model catalog and default model. |
+| `GET /api/conversations` | List conversations for the signed-in account. |
+| `POST /api/conversations` | Create a conversation. |
+| `GET /api/conversations/{id}` | Read the latest transcript page. Pass the returned `nextBefore` cursor as `before` to load earlier turns. |
+| `POST /api/conversations/{id}/messages/stream` | Send a prompt and receive an SSE reply. |
+| `POST /api/conversations/{id}/messages` | Send a prompt and receive a single JSON reply. |
 
-## Run locally
+Retry a failed message with the same `requestId` and `content`. A successful attempt saves the answer, and another request with the same ID replays it.
 
-You need the .NET 10 SDK, Node.js 22.12+ (or 20.19+ on Node 20), and Ollama.
+By default, chat allows 10 requests per minute and one in-flight reply per account, with eight concurrent replies and 500 admitted requests per 24-hour window across the API process. Login allows 10 requests per minute per IP and registration allows five per hour per IP. Configure these limits under `RateLimits`. Throttled requests return HTTP 429 and include `Retry-After` when a delay is available. The limits are process-local and reset on restart.
 
-1. Start Ollama and run `ollama pull qwen3:1.7b`.
-2. From the repository root, run the API in PowerShell. Skip the first line if Ollama is on port 11435.
+</details>
 
-   ```powershell
-   $env:Ollama__BaseUrl = 'http://localhost:11434'
-   dotnet run --project API/Dot.csproj --launch-profile http
-   ```
+## Tests and CI
 
-3. In a second terminal, start the frontend.
+```powershell
+# Repository root
+dotnet test Dot.slnx
 
-   ```sh
-   cd Frontend
-   npm ci
-   npm run dev
-   ```
+# Frontend
+cd Frontend
+npm ci
+npm test
+npm run lint
+npm run build
+```
 
-Open [localhost:5173](http://localhost:5173). Vite forwards chat requests to the API on port 5095. For the HTTPS launch profile, see the [frontend setup](Frontend/README.md).
+Set `DOT_TEST_POSTGRES` to a **disposable** PostgreSQL connection string to run the database integration tests. With the API running against a disposable database, run `./API.Tests/Test-Authentication.ps1 -BaseUrl https://localhost:7165` from the repository root for an authentication smoke test.
+
+GitHub Actions runs the API and frontend checks on pull requests to `main` and on every push to `main`, including README-only pushes. After the checks pass on a push, the workflow builds commit-tagged Docker images, pushes them to Amazon ECR, and deploys to EC2 with AWS Systems Manager. [View the workflow](.github/workflows/ci.yml)
+
+When serving Popuq behind Nginx, serve the frontend over HTTPS and proxy `/api` to ASP.NET Core on the same origin. Set `ReverseProxy__KnownProxy` to the proxy IP as seen by the API and restrict direct access to the API port. At the public edge, overwrite `X-Forwarded-For` and `X-Forwarded-Proto` with values from the incoming connection.
