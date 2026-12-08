@@ -1,11 +1,22 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { isSignedIn, submitCredentials } from '../services/authService'
 import { Button } from './ui/button'
 
 const inputClass = 'w-full rounded-lg border border-input-border bg-background px-3 py-2.5 focus-visible:outline-2 focus-visible:outline-primary'
 
-export function AuthForm({ expired, onSignedIn }: { expired: boolean; onSignedIn: () => void }) {
-  const [registering, setRegistering] = useState(false)
+export function AuthForm({ expired, initiallyRegistering, onBackHome, onSignedIn }: {
+  expired: boolean
+  initiallyRegistering: boolean
+  onBackHome: () => void
+  onSignedIn: () => void
+}) {
+  const [registering, setRegistering] = useState(initiallyRegistering)
+  const heading = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    heading.current?.focus()
+  }, [registering])
   const [email, setEmail] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [pending, setPending] = useState(false)
@@ -55,7 +66,10 @@ export function AuthForm({ expired, onSignedIn }: { expired: boolean; onSignedIn
 
       <section className="grid min-w-0 place-items-center px-6 py-10 md:p-12" aria-labelledby="auth-title">
         <div className="w-full max-w-sm space-y-5">
-          <h1 id="auth-title" className="text-2xl font-semibold">{title}</h1>
+          <Button variant="ghost" className="-ml-3.5 h-11" disabled={pending} onClick={onBackHome}>
+            <ArrowLeft aria-hidden="true" /> Back to home
+          </Button>
+          <h1 ref={heading} id="auth-title" tabIndex={-1} className="text-2xl font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">{title}</h1>
           {notice && <p role="status" className="text-sm text-muted">{notice}</p>}
           <form onSubmit={submit} method="post" className="space-y-4">
             <fieldset disabled={pending} className="space-y-4">
