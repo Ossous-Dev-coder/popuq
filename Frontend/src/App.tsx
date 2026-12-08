@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { History, LogOut } from 'lucide-react'
 import { AuthForm } from './components/AuthForm'
 import { LandingPage } from './components/LandingPage'
 import { Button } from './components/ui/button'
@@ -92,7 +93,7 @@ function Chat({ onSessionExpired, onSignedOut }: { onSessionExpired: () => void;
   const [catalogAttempt, setCatalogAttempt] = useState(0)
   const [signingOut, setSigningOut] = useState(false)
   const [signOutError, setSignOutError] = useState('')
-  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(() => !window.matchMedia(narrowChat).matches)
   const main = useRef<HTMLElement>(null)
   const chat = useChat(onSessionExpired)
   const { messages, liveReply, error, opening, openError } = chat
@@ -153,16 +154,16 @@ function Chat({ onSessionExpired, onSignedOut }: { onSessionExpired: () => void;
         onToggleHistory={() => setHistoryOpen((open) => !open)}
       />
       <aside id="chat-history" className="chat-sidebar" aria-labelledby="chat-history-title" hidden={!historyOpen}>
-        <div className="min-h-0 overflow-y-auto overscroll-contain p-3" inert={signingOut}>
-          <h2 id="chat-history-title" className="mb-3 px-2 text-sm font-semibold">Chats</h2>
+        <div className="chat-sidebar-content" inert={signingOut}>
+          <h2 id="chat-history-title" className="chat-sidebar-title"><History size={17} aria-hidden="true" /> Chat history</h2>
           {historyOpen && (
             <ChatHistory activeId={chat.conversationId} replying={Boolean(liveReply)} onOpen={openChat} onSessionExpired={onSessionExpired} />
           )}
         </div>
-        <div className="space-y-2 border-t border-line p-3">
+        <div className="chat-sidebar-footer">
           {signOutError && <p role="alert" className="text-sm text-rose-200">{signOutError}</p>}
           <Button variant="ghost" className="min-h-11 w-full justify-start" disabled={signingOut} onClick={leaveChat}>
-            {signingOut ? 'Signing out…' : 'Sign out'}
+            <LogOut aria-hidden="true" />{signingOut ? 'Signing out…' : 'Sign out'}
           </Button>
         </div>
       </aside>
@@ -179,7 +180,7 @@ function Chat({ onSessionExpired, onSignedOut }: { onSessionExpired: () => void;
             viewport={main} hasOlder={chat.hasOlder} loadingOlder={chat.loadingOlder} olderError={chat.olderError}
             onLoadOlder={chat.loadOlder} disabled={signingOut} />
         ) : (
-          <WelcomeScreen onPrompt={sendMessage} />
+          <WelcomeScreen onPrompt={sendMessage} disabled={signingOut} />
         ))}
       </main>
       <ChatInput value={draft} onChange={setDraft} onSend={() => sendMessage(draft)}

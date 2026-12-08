@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Eye, EyeOff } from 'lucide-react'
+import { modelGuide } from '../lib/modelGuide'
 import { isSignedIn, submitCredentials } from '../services/authService'
 import { Button } from './ui/button'
-
-const inputClass = 'w-full rounded-lg border border-input-border bg-background px-3 py-2.5 focus-visible:outline-2 focus-visible:outline-primary'
 
 export function AuthForm({ expired, initiallyRegistering, onBackHome, onSignedIn }: {
   expired: boolean
@@ -57,51 +56,74 @@ export function AuthForm({ expired, initiallyRegistering, onBackHome, onSignedIn
   }
 
   return (
-    <main className="grid min-h-dvh md:grid-cols-2">
-      <div className="flex flex-col items-center justify-center border-b border-line bg-panel px-6 py-8 text-center md:border-r md:border-b-0 md:p-12">
-        <img src="/popuq-logo.png" alt="Popuq" width={144} height={144}
-          className="aspect-square w-24 object-contain md:w-36" />
-        <p className="mt-2 max-w-sm text-xl font-semibold text-balance md:text-3xl">Explore ideas, draft something, or get unstuck.</p>
-      </div>
-
-      <section className="grid min-w-0 place-items-center px-6 py-10 md:p-12" aria-labelledby="auth-title">
-        <div className="w-full max-w-sm space-y-5">
-          <Button variant="ghost" className="-ml-3.5 h-11" disabled={pending} onClick={onBackHome}>
+    <main className="auth-page">
+      <div className="auth-main">
+        <header className="auth-header">
+          <div className="brand"><span className="brand-mark" aria-hidden="true" />Popuq<span className="brand-period">.</span></div>
+          <Button variant="ghost" className="h-11 px-2.5" disabled={pending} onClick={onBackHome}>
             <ArrowLeft aria-hidden="true" /> Back to home
           </Button>
-          <h1 ref={heading} id="auth-title" tabIndex={-1} className="text-2xl font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">{title}</h1>
-          {notice && <p role="status" className="text-sm text-muted">{notice}</p>}
-          <form onSubmit={submit} method="post" className="space-y-4">
-            <fieldset disabled={pending} className="space-y-4">
+        </header>
+
+        <section className="auth-card" aria-labelledby="auth-title">
+          <h1 ref={heading} id="auth-title" tabIndex={-1}>{title}</h1>
+          <p className="auth-intro">{registering ? 'Start chatting with open-weight AI models for free.' : 'Pick up where you left off or start a new chat.'}</p>
+          {notice && <p role="status" className="auth-feedback">{notice}</p>}
+          <form onSubmit={submit} method="post" className="auth-fields">
+            <fieldset disabled={pending} className="auth-fields">
+              <legend className="sr-only">Account details</legend>
               <div className="space-y-1.5">
-                <label htmlFor="auth-email" className="block text-sm font-medium">Email</label>
+                <label htmlFor="auth-email" className="block text-sm font-medium">Email address</label>
                 <input id="auth-email" name="email" type="email" autoComplete="username" spellCheck={false}
-                  enterKeyHint="next" maxLength={256} required value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} />
+                  enterKeyHint="next" maxLength={256} required value={email} onChange={(event) => setEmail(event.target.value)} className="auth-input" />
               </div>
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="auth-password" className="text-sm font-medium">Password</label>
-                  <Button variant="ghost" aria-controls="auth-password" onClick={() => setShowPassword(!showPassword)}>
-                    {showPassword ? 'Hide password' : 'Show password'}
+                <label htmlFor="auth-password" className="block text-sm font-medium">Password</label>
+                <div className="auth-password">
+                  <input key={String(registering)} id="auth-password" name="password" type={showPassword ? 'text' : 'password'}
+                    autoComplete={registering ? 'new-password' : 'current-password'} enterKeyHint="done"
+                    minLength={registering ? 12 : undefined} maxLength={1024} required
+                    aria-describedby={registering ? 'password-requirements' : undefined} className="auth-input" />
+                  <Button type="button" variant="ghost" size="icon" aria-controls="auth-password"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((visible) => !visible)}>
+                    {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                   </Button>
                 </div>
-                <input key={String(registering)} id="auth-password" name="password" type={showPassword ? 'text' : 'password'}
-                  autoComplete={registering ? 'new-password' : 'current-password'} enterKeyHint="done"
-                  minLength={registering ? 12 : undefined} maxLength={1024} required
-                  aria-describedby={registering ? 'password-requirements' : undefined} className={inputClass} />
                 {registering && <p id="password-requirements" className="text-sm text-muted">Use at least 12 characters, including uppercase, lowercase, a number, and a symbol.</p>}
               </div>
             </fieldset>
-            {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
-            <Button type="submit" disabled={pending} className="w-full">
+            {error && <p role="alert" className="auth-feedback auth-feedback-error">{error}</p>}
+            <Button type="submit" disabled={pending} className="h-12 w-full">
               {pending ? (registering ? 'Creating account…' : 'Signing in…') : (registering ? 'Create account' : 'Sign in')}
+              {!pending && <ArrowRight aria-hidden="true" />}
             </Button>
           </form>
-          <Button variant="outline" disabled={pending} className="w-full" onClick={() => switchMode(!registering)}>
-            {registering ? 'Back to sign in' : 'Create an account'}
-          </Button>
+          <p className="auth-switch">
+            {registering ? 'Already have an account?' : 'New to Popuq?'}
+            <Button variant="ghost" className="h-11 px-2 text-primary hover:text-primary" disabled={pending} onClick={() => switchMode(!registering)}>
+              {registering ? 'Back to sign in' : 'Create an account'}
+            </Button>
+          </p>
+        </section>
+      </div>
+
+      <aside className="auth-showcase" aria-labelledby="auth-showcase-heading">
+        <div className="auth-models">
+          <h2 id="auth-showcase-heading">Multiple models, <em>one chat.</em></h2>
+          <ul>
+            {modelGuide.map(({ name, publisher, logo, summary }) => (
+              <li key={name}>
+                <article className="auth-model">
+                  <img src={logo} alt={publisher} width={40} height={40} loading="lazy" decoding="async" />
+                  <h3>{name}</h3>
+                  <p>{summary}</p>
+                </article>
+              </li>
+            ))}
+          </ul>
         </div>
-      </section>
+      </aside>
     </main>
   )
 }

@@ -1,11 +1,36 @@
-import { useEffect, useRef } from 'react'
-import { ArrowRight, History, Layers, Zap } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowDown, ArrowRight, Code2, History, Layers, Lightbulb, PenLine, Zap } from 'lucide-react'
 import { Button } from './ui/button'
+import { modelGuide } from '../lib/modelGuide'
+
+const examples = [
+  {
+    id: 'code',
+    label: 'Code',
+    icon: Code2,
+    prompt: 'When should I use IList<T> instead of List<T>?',
+    answer: 'Use IList<T> for a parameter when you only need indexed access and want callers to choose the collection. Use List<T> when your code needs to create and grow the collection itself.',
+  },
+  {
+    id: 'write',
+    label: 'Write',
+    icon: PenLine,
+    prompt: 'Help me make this line clearer: “We aim to facilitate better collaboration.”',
+    answer: 'Try “We help teams work better together.” It keeps the point and makes it easier to read.',
+  },
+  {
+    id: 'plan',
+    label: 'Plan',
+    icon: Lightbulb,
+    prompt: 'How should I start planning a weekend side project?',
+    answer: 'Pick one outcome you can demo on Sunday. On Saturday, build the smallest version that runs end to end. Use Sunday to improve the main flow and write down what you’d tackle next.',
+  },
+]
 
 const features = [
-  { title: 'Fast, streaming replies', description: 'Start reading as Popuq responds, with replies that stream as they’re written.', icon: Zap },
-  { title: 'Model choice · Coming soon', description: 'Choose which AI model to chat with when model selection launches.', icon: Layers },
-  { title: 'Saved conversations', description: 'Reopen a past chat and pick up where you left off.', icon: History },
+  { title: 'Streaming replies', description: 'Start reading the answer as it arrives.', icon: Zap },
+  { title: 'Three models, one chat', description: 'Switch between GPT-OSS 20B, GPT-OSS 120B, and Qwen3.8 27B as you go.', icon: Layers },
+  { title: 'Saved conversations', description: 'Reopen any saved chat and pick up where you left off.', icon: History },
 ]
 
 export function LandingPage({ focusHeading, onSignIn, onRegister }: {
@@ -14,66 +39,106 @@ export function LandingPage({ focusHeading, onSignIn, onRegister }: {
   onRegister: () => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
+  const [exampleIndex, setExampleIndex] = useState(0)
+  const example = examples[exampleIndex]
 
   useEffect(() => {
     if (focusHeading) heading.current?.focus()
   }, [focusHeading])
 
   return (
-    <>
-      <header className="border-b border-line">
-        <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-4 sm:px-6">
-          <div className="brand mr-auto"><span className="brand-mark" aria-hidden="true" />Popuq<span className="brand-period">.</span></div>
-          <div className="ml-auto flex flex-wrap items-center gap-1 sm:gap-3">
-            <a href="#features" className="inline-flex h-11 items-center rounded-lg px-2.5 text-sm font-medium text-muted hover:bg-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">Features</a>
-            <Button variant="ghost" className="h-11 px-2.5" onClick={onSignIn}>Sign in</Button>
-            <Button className="h-11" onClick={onRegister}>Start chatting</Button>
-          </div>
+    <div className="landing">
+      <header className="landing-header">
+        <nav aria-label="Main navigation" className="landing-container landing-nav">
+          <div className="brand"><span className="brand-mark" aria-hidden="true" />Popuq<span className="brand-period">.</span></div>
+          <a href="#models" className="landing-nav-link">Models</a>
+          <a href="#features" className="landing-nav-link">Features</a>
+          <Button variant="ghost" className="h-11 px-3" onClick={onSignIn}>Sign in</Button>
         </nav>
       </header>
 
-      <main className="px-4 sm:px-6">
-        <section className="grid items-center gap-10 py-14 md:grid-cols-2 md:gap-8 lg:gap-16 lg:py-24">
-          <div>
-            <h1 ref={heading} tabIndex={-1} className="text-[clamp(3.5rem,7.5vw,7rem)] leading-[0.98] font-semibold tracking-[-0.075em] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-              Think it <em className="block font-serif font-normal text-primary">through.</em>
+      <main className="landing-container">
+        <section className="landing-hero" aria-labelledby="landing-heading">
+          <div className="landing-intro">
+            <h1 id="landing-heading" ref={heading} tabIndex={-1}>
+              Think it <em>through.</em>
             </h1>
-            <p className="mt-6 max-w-md text-lg leading-relaxed text-muted">Get fast AI replies, explore ideas, and keep the conversation going with Popuq.</p>
-            <Button className="mt-7 h-12 px-5" onClick={onRegister}>Start chatting <ArrowRight aria-hidden="true" /></Button>
+            <p>Popuq is a free platform for open-weight AI models. Write, code, and explore ideas in one chat.</p>
+            <div className="landing-actions">
+              <Button className="h-12 px-5" onClick={onRegister}>Start chatting free <ArrowRight aria-hidden="true" /></Button>
+              <a href="#models" className="landing-nav-link">Explore the models <ArrowDown size={15} aria-hidden="true" /></a>
+            </div>
           </div>
 
-          <figure className="min-w-0 rounded-2xl border border-line bg-panel shadow-xl shadow-black/20">
-            <figcaption className="border-b border-line px-5 py-4 text-sm font-medium text-muted sm:px-6">Example conversation</figcaption>
-            <div className="space-y-6 p-5 text-sm leading-relaxed sm:p-6 sm:text-base">
-              <div className="ml-auto w-fit max-w-[95%] rounded-xl rounded-br-sm border border-line bg-raised px-4 py-3">
-                <p className="mb-1 text-xs font-semibold text-muted">You</p>
-                <p>What’s the difference between <code>IList&lt;T&gt;</code> and <code>List&lt;T&gt;</code> in C#?</p>
-              </div>
-              <div className="flex items-start gap-3">
-                <span className="brand-mark" aria-hidden="true" />
-                <div className="min-w-0 space-y-2">
-                  <p className="text-sm font-semibold">Popuq</p>
-                  <p><code className="text-primary">IList&lt;T&gt;</code> is an interface for ordered collections you can access by index. <code className="text-primary">List&lt;T&gt;</code> is a resizable, array-backed class that implements it.</p>
-                  <p className="text-muted">Accept <code>IList&lt;T&gt;</code> when callers can supply different implementations. Create a <code>List&lt;T&gt;</code> when you need a growable collection.</p>
+          <div className="landing-showcase">
+            <figure className="landing-preview">
+              <figcaption><span className="brand-mark" aria-hidden="true" />Example conversation</figcaption>
+              <div className="landing-example" aria-live="polite" aria-atomic="true">
+                <div key={example.id} className="landing-exchange">
+                  <div className="landing-prompt">
+                    <p className="landing-message-label">You</p>
+                    <p>{example.prompt}</p>
+                  </div>
+                  <div className="landing-answer">
+                    <p className="landing-message-label">Popuq</p>
+                    <p>{example.answer}</p>
+                  </div>
                 </div>
               </div>
-            </div>
-          </figure>
+              <div className="landing-example-options" role="group" aria-label="Example prompts">
+                {examples.map(({ id, label, icon: Icon }, index) => (
+                  <button key={id} type="button" aria-pressed={exampleIndex === index} onClick={() => setExampleIndex(index)}>
+                    <Icon size={15} aria-hidden="true" />{label}
+                  </button>
+                ))}
+              </div>
+            </figure>
+          </div>
         </section>
 
-        <section className="border-t border-line pt-8 pb-14 lg:pb-20">
-          <h2 id="features" tabIndex={-1} className="mb-5 scroll-mt-4 text-2xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">Features</h2>
-          <ul className="grid gap-4 md:grid-cols-3">
+        <section className="landing-models" aria-labelledby="models">
+          <h2 id="models" tabIndex={-1}>Meet the models</h2>
+          <p className="landing-section-intro">All three models publish their weights under Apache 2.0. Here’s where to start with each one.</p>
+          <div className="landing-model-grid">
+            {modelGuide.map(({ name, publisher, logo, description, source }) => (
+              <article key={name} className="landing-model-card">
+                <img src={logo} width={40} height={40} alt="" loading="lazy" decoding="async" />
+                <header>
+                  <p>{publisher}</p>
+                  <h3>{name}</h3>
+                </header>
+                <p>{description}</p>
+                <a href={source} aria-label={`Read about ${name}`}>
+                  Read about {name} <ArrowRight size={15} aria-hidden="true" />
+                </a>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="landing-features" aria-labelledby="features">
+          <h2 id="features" tabIndex={-1}>Features</h2>
+          <ul>
             {features.map(({ title, description, icon: Icon }) => (
-              <li key={title} className="rounded-2xl border border-line bg-panel p-5 sm:p-6">
-                <Icon aria-hidden="true" className="mb-4 size-5 text-primary" />
-                <h3 className="font-semibold">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted">{description}</p>
+              <li key={title}>
+                <span className="landing-feature-icon"><Icon size={19} aria-hidden="true" /></span>
+                <div>
+                  <h3>{title}</h3>
+                  <p>{description}</p>
+                </div>
               </li>
             ))}
           </ul>
         </section>
+
+        <section className="landing-start" aria-labelledby="landing-start-heading">
+          <div>
+            <h2 id="landing-start-heading">How to get started</h2>
+            <p>Create a free account and send your first prompt. Use the model menu by the Send button to switch models as you go. Your conversations are saved so you can return to them later.</p>
+          </div>
+          <Button className="h-12 px-5" onClick={onRegister}>Create a free account <ArrowRight aria-hidden="true" /></Button>
+        </section>
       </main>
-    </>
+    </div>
   )
 }

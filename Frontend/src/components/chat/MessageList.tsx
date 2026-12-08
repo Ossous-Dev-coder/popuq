@@ -23,6 +23,7 @@ export function MessageList({
   const end = useRef<HTMLDivElement>(null)
   const log = useRef<HTMLDivElement>(null)
   const previousAnchor = useRef<{ element: Element; top: number } | null>(null)
+  const positionedRequest = useRef<string | null>(null)
   const visibleMessages = liveReply ? [...messages, liveReply] : messages
 
   useLayoutEffect(() => {
@@ -35,8 +36,20 @@ export function MessageList({
       })
       return
     }
-    end.current?.scrollIntoView({ block: 'end', behavior: liveReply ? 'instant' : 'auto' })
-  }, [messages, liveReply, error, viewport])
+    const latest = messages.at(-1)
+    if (!latest || latest.requestId === positionedRequest.current) return
+
+    const initial = positionedRequest.current === null
+    positionedRequest.current = latest.requestId
+
+    // Only position a newly submitted prompt or a freshly opened transcript.
+    // Incoming reply chunks and completion must leave the viewport where it is.
+    if (latest.role === 'user') {
+      log.current?.children[messages.length - 1]?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    } else if (initial) {
+      end.current?.scrollIntoView({ block: 'end', behavior: 'instant' })
+    }
+  }, [messages, viewport])
 
   function rememberScrollPosition() {
     const element = log.current?.firstElementChild
