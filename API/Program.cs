@@ -7,6 +7,7 @@ using Dot.Services;
 using System.Net;
 using Microsoft.AspNetCore.HttpOverrides;
 using Dot.RateLimiting;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -62,6 +63,7 @@ builder.Services.AddHttpClient<IAIProvider, GroqProvider>((services, client) =>
 });
 
 builder.Services.AddScoped<IChatService, ChatService>();
+builder.Services.AddHealthChecks().AddCheck<PostgresReadinessCheck>("postgres", timeout: TimeSpan.FromSeconds(3));
 
 var app = builder.Build();
 
@@ -91,11 +93,16 @@ if (!string.IsNullOrWhiteSpace(proxyAddress))
 	app.UseForwardedHeaders(forwardedHeaders);
 }
 
+// Container probes use HTTP on the API's private port.
+var readiness = new HealthCheckOptions { Predicate = check => check.Name == "postgres" };
+app.UseHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.UseHealthChecks("/health/ready", readiness);
 app.UseHttpsRedirection();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+app.MapHealthChecks("/api/health/ready", readiness).AllowAnonymous();
 app.MapControllers();
 
 app.Run();

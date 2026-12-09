@@ -22,11 +22,20 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: eu-north-1
+      PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
     steps:
       - name: Check AWS identity
         run: aws sts get-caller-identity
 
       - uses: actions/checkout@v6
+
+      - name: Validate public smoke-test URL
+        shell: bash
+        run: |
+          if [[ ! "$PUBLIC_BASE_URL" =~ ^https://[^/[:space:]]+/?$ ]]; then
+            echo "Set the PUBLIC_BASE_URL repository variable to the public HTTPS origin."
+            exit 1
+          fi
 
       - name: Build and push images
         shell: bash
@@ -60,7 +69,7 @@ jobs:
             "printf \"%s\" \"$password\" | docker login --username AWS --password-stdin \"$registry\"",
             "unset password",
             "docker compose -p popuq -f /root/popuq-compose.yml pull api frontend",
-            "docker compose -p popuq -f /root/popuq-compose.yml up -d --no-deps --wait api frontend"
+            "docker compose -p popuq -f /root/popuq-compose.yml up -d --no-deps --wait --wait-timeout 90 api frontend"
           ]}')
 
           command_id=$(aws ssm send-command \
@@ -76,6 +85,20 @@ jobs:
             echo "Deployment did not report success. Check SSM command $command_id."
             exit 1
           fi
+
+      - name: Check public API readiness through Nginx
+        shell: bash
+        run: |
+          url="${PUBLIC_BASE_URL%/}/api/health/ready"
+          for attempt in 1 2 3 4 5; do
+            if probe=$(curl --fail --silent --show-error --max-time 5 --write-out '\n%{http_code}' "$url") &&
+              [[ "$probe" == $'Healthy\n200' ]]; then
+              exit 0
+            fi
+            if [[ "$attempt" != 5 ]]; then sleep 3; fi
+          done
+          echo "The public readiness endpoint did not report Healthy."
+          exit 1
 
 
   api:
@@ -110,5 +133,3 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-          
-  
