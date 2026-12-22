@@ -48,6 +48,8 @@ public static class ApiRateLimits
                     title: "Too many requests", detail: "Try again later.").ExecuteAsync(context.HttpContext);
             };
 
+            // Check chat concurrency first so busy requests don't consume fixed-window permits.
+            // The shared budget counts requests in this process and resets on restart.
             options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
                 PartitionedRateLimiter.Create<HttpContext, string>(context => Kind(context) switch
                 {

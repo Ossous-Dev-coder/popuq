@@ -19,12 +19,14 @@ public sealed class DotDbContext(DbContextOptions<DotDbContext> options)
             .HasForeignKey(conversation => conversation.OwnerId)
             .OnDelete(DeleteBehavior.Cascade);
         builder.Entity<Conversation>()
+            // Match the owner's history order, using the ID to break ties in activity time.
             .HasIndex(conversation => new { conversation.OwnerId, conversation.UpdatedAt, conversation.Id });
         builder.Entity<Conversation>()
             .HasMany(conversation => conversation.Turns)
             .WithOne()
             .HasForeignKey(turn => turn.ConversationId);
         builder.Entity<ConversationTurn>()
+            // Concurrent retries must share one turn. The controller handles violations of this index.
             .HasIndex(turn => new { turn.ConversationId, turn.RequestId })
             .IsUnique();
         builder.Entity<ConversationTurn>()

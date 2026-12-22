@@ -29,6 +29,7 @@ export function MessageList({
   useLayoutEffect(() => {
     const anchor = previousAnchor.current
     previousAnchor.current = null
+    // Offset the scroll by the old first message's displacement so prepending history keeps it in place.
     if (anchor?.element.isConnected && viewport.current) {
       viewport.current.scrollTo({
         top: viewport.current.scrollTop + anchor.element.getBoundingClientRect().top - anchor.top,

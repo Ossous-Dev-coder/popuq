@@ -2,6 +2,7 @@ import { apiFetch, postJson, retryableError } from './api'
 
 export async function isSignedIn(signal?: AbortSignal) {
   const response = await apiFetch('/auth/me', { signal })
+  // Only a 401 confirms the user is signed out. Let the app offer a retry for a failed session check.
   if (response.status === 401) return false
   if (!response.ok) throw new Error(`Could not check your session (HTTP ${response.status}). Try again.`)
   const user = await response.json()
@@ -31,6 +32,7 @@ export async function submitCredentials(mode: 'login' | 'register', email: strin
 
 export async function signOut() {
   const response = await postJson('/auth/logout')
+  // An expired session already satisfies sign-out.
   if (response.status !== 204 && response.status !== 401) {
     throw new Error(`Could not sign out (HTTP ${response.status}). Try again.`)
   }

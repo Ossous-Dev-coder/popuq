@@ -16,6 +16,7 @@ function toMessages(turns: ConversationTranscript['turns']): ChatMessage[] {
 export function useChat(onSessionExpired: () => void) {
   const [conversationId, setConversationId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  // Keep partial output separate so an interrupted stream leaves only the prompt in history.
   const [liveReply, setLiveReply] = useState<ChatMessage | null>(null)
   const [pending, setPending] = useState<SendMessage | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -24,6 +25,7 @@ export function useChat(onSessionExpired: () => void) {
   const [nextBefore, setNextBefore] = useState<string | null>(null)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [olderError, setOlderError] = useState<string | null>(null)
+  // Aborted requests can still settle after switching chats. Only the current controller may update state.
   const activeRequest = useRef<AbortController | null>(null)
 
   useEffect(() => () => {
@@ -87,6 +89,7 @@ export function useChat(onSessionExpired: () => void) {
       setConversationId(transcript.id)
       setMessages(toMessages(transcript.turns))
       setNextBefore(transcript.nextBefore ?? null)
+      // Restore the original request ID so retrying after a reload resumes the unanswered turn.
       const lastTurn = transcript.turns.at(-1)
       if (lastTurn?.answer === null) {
         setPending({ requestId: lastTurn.requestId, content: lastTurn.prompt })
@@ -116,6 +119,7 @@ export function useChat(onSessionExpired: () => void) {
       if (activeRequest.current !== controller) return
 
       if (transcript.turns.length) {
+        // Measure after the fetch so scrolling during the request is preserved.
         beforePrepend()
         setMessages(current => [...toMessages(transcript.turns), ...current])
       }
@@ -139,6 +143,7 @@ export function useChat(onSessionExpired: () => void) {
     return true
   }
 
+  // Reuse the pending ID even after a model change. The prompt is already in the transcript.
   function retry() {
     if (pending && error) void generate(pending, messages)
   }

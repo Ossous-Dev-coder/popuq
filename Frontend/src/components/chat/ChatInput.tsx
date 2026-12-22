@@ -42,6 +42,7 @@ export function ChatInput({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // Enter can confirm an input method candidate. Some browsers signal composition with key code 229.
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
     event.preventDefault()
     event.currentTarget.form?.requestSubmit()

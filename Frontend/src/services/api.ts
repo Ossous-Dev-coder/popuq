@@ -4,6 +4,7 @@ export class SessionExpiredError extends Error {}
 
 export function retryableError(response: Response, message: string, fallback = 'Try again shortly.') {
   const retryAfter = response.headers.get('Retry-After')?.trim()
+  // Retry-After can be a delay in seconds or an absolute HTTP date.
   const seconds = !retryAfter ? NaN : /^\d+$/.test(retryAfter)
     ? Number(retryAfter)
     : Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000)
@@ -33,6 +34,7 @@ export async function apiFetch(path: string, options?: RequestInit) {
 }
 
 export async function postJson(path: string, body?: unknown, signal?: AbortSignal, accept = 'application/json') {
+  // Fetch a fresh token for the current identity because signing in or out changes the session.
   const csrf = await apiFetch('/auth/csrf', { signal })
   if (!csrf.ok) throw new Error(`Could not prepare the request (HTTP ${csrf.status}). Try again.`)
   const { token } = await csrf.json()

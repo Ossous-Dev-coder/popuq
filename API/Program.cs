@@ -77,6 +77,7 @@ if (app.Environment.IsDevelopment())
 }
 
 
+// Resolve the original scheme and client IP before HTTPS redirection and IP-based rate limiting.
 var proxyAddress = builder.Configuration["ReverseProxy:KnownProxy"];
 
 if (!string.IsNullOrWhiteSpace(proxyAddress))
@@ -95,6 +96,7 @@ app.UseHttpsRedirection();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+// The limiter needs endpoint metadata from routing and the user ID from authentication.
 app.UseRateLimiter();
 app.MapControllers();
 

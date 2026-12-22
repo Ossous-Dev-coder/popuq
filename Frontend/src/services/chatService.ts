@@ -21,6 +21,7 @@ function parseChunk(data: string): ChatChunk {
   return { type: chunk.type, content: chunk.content }
 }
 
+// Only 'done' confirms a saved answer. Treat a disconnect before that event as a failed reply.
 export async function* streamReply(
   conversationId: string,
   message: SendMessage,
@@ -53,6 +54,8 @@ export async function* streamReply(
   }
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  // Network reads can split a line, and one SSE event can span several data lines.
+  // Keep incomplete text in buffer and collect complete data lines until a blank line.
   let buffer = ''
   let data: string[] = []
 

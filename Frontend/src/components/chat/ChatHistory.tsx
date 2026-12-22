@@ -18,6 +18,7 @@ export function ChatHistory({ activeId, replying, onOpen, onSessionExpired }: {
   const [attempt, setAttempt] = useState(0)
   const [page, setPage] = useState<HistoryPage | null>(null)
 
+  // Changes to 'replying' refresh the page because saving a prompt or answer can reorder history.
   useEffect(() => {
     const controller = new AbortController()
     listConversations(offset, pageSize, controller.signal).then(

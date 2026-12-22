@@ -24,6 +24,7 @@ public sealed class ConversationsController(
     DotDbContext db, IChatService chatService, IOptions<GroqOptions> groqOptions,
     ILogger<ConversationsController> logger) : ControllerBase
 {
+    // Scope lookups by owner so a missing conversation and another user's conversation both return 404.
     private IQueryable<Conversation> OwnedConversations =>
         db.Conversations.Where(conversation => conversation.OwnerId == User.FindFirstValue(ClaimTypes.NameIdentifier));
 
@@ -81,6 +82,8 @@ public sealed class ConversationsController(
         if (page is null)
             return NotFound();
 
+        // The extra row signals more history. Use the oldest returned turn as the exclusive cursor
+        // so the extra row starts the next page.
         var nextBefore = page.Turns.Count > limit
             ? page.Turns[limit - 1].Id.ToString(CultureInfo.InvariantCulture)
             : null;
@@ -151,6 +154,7 @@ public sealed class ConversationsController(
 
         var turns = db.ConversationTurns.Where(turn => turn.ConversationId == id);
         var turn = await turns.SingleOrDefaultAsync(item => item.RequestId == message.RequestId, cancellationToken);
+        // A completed retry replays the stored answer even if the original model is no longer available.
         if (turn?.Answer is null && message.ModelId is { } modelId && !groqOptions.Value.AllowsModel(modelId))
             return (null, null, Results.Problem(statusCode: StatusCodes.Status400BadRequest,
                 title: "Unsupported model", detail: "This model is unavailable. Choose another model and click Retry."));
@@ -170,6 +174,7 @@ public sealed class ConversationsController(
                 Prompt = message.Content,
                 CreatedAt = DateTimeOffset.UtcNow
             };
+            // Save the prompt outside the generation transaction so a failed reply can be retried.
             db.ConversationTurns.Add(turn);
 
             try
@@ -180,6 +185,7 @@ public sealed class ConversationsController(
                 { SqlState: PostgresErrorCodes.UniqueViolation,
                   ConstraintName: "IX_ConversationTurns_ConversationId_RequestId" })
             {
+                // A concurrent request inserted the same turn. Detach the failed insert before loading its row.
                 db.Entry(turn).State = EntityState.Detached;
                 turn = await turns.SingleAsync(item => item.RequestId == message.RequestId, cancellationToken);
             }
@@ -200,6 +206,7 @@ public sealed class ConversationsController(
             .SqlQuery<bool>($"SELECT pg_try_advisory_xact_lock({turn.Id}) AS \"Value\"")
             .SingleAsync(cancellationToken);
 
+        // Another request may have committed an answer between the initial lookup and the lock attempt.
         await db.Entry(turn).ReloadAsync(cancellationToken);
         if (turn.Answer is not null)
             return (turn, null, null);
@@ -210,6 +217,7 @@ public sealed class ConversationsController(
                 detail: "This reply is already being generated. Try again shortly."));
         }
 
+        // A retry of an older prompt must exclude later messages and unanswered prompts.
         var priorTurns = turns.AsNoTracking()
             .Where(item => item.Id < turn.Id && item.Answer != null)
             .OrderByDescending(item => item.Id)
@@ -244,6 +252,7 @@ public sealed class ConversationsController(
                     yield break;
                 }
 
+                // The client treats 'done' as confirmation that the displayed answer is saved.
                 var saved = await Complete(turn, generated, cancellationToken);
                 if (saved == generated)
                     yield return chunk;
@@ -252,6 +261,7 @@ public sealed class ConversationsController(
                 yield break;
             }
 
+            // Forward thinking events to the live client but keep them out of the transcript.
             if (chunk.type == "answer")
                 answer.Append(chunk.content);
 
@@ -309,6 +319,7 @@ public sealed class ConversationsController(
             .Select(item => item.Answer!).SingleAsync(cancellationToken);
     }
 
+    // Retrying an older turn must never move the conversation backwards in the history list.
     private Task<int> UpdateActivity(Guid id, DateTimeOffset timestamp, CancellationToken cancellationToken) =>
         db.Conversations.Where(conversation => conversation.Id == id && conversation.UpdatedAt < timestamp)
             .ExecuteUpdateAsync(setters => setters.SetProperty(conversation => conversation.UpdatedAt, timestamp),
@@ -316,6 +327,7 @@ public sealed class ConversationsController(
 
     private static ChatMessage AssistantMessage(string content) => new() { Role = "assistant", Content = content };
 
+    /// <summary>Reuse the request ID and prompt on retry. An unanswered turn may switch models.</summary>
     public sealed record SendConversationMessage(Guid RequestId, [Required] string Content, string? ModelId = null);
     public sealed record ConversationSummary(Guid Id, DateTimeOffset UpdatedAt, string? FirstPrompt);
     public sealed record ConversationTranscript(Guid Id, DateTimeOffset UpdatedAt, List<SavedTurn> Turns, string? NextBefore);

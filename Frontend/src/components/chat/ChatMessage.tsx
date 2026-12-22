@@ -24,6 +24,7 @@ export function ChatMessage({ message, streaming = false }: { message: Message; 
     return <article className="message message-user" aria-label="You"><p>{message.content}</p></article>
   }
 
+  // The first answer text ends the waiting state even if the model never sends thinking events.
   const isThinking = streaming && !message.content
   const label = isThinking ? 'Popuq is thinking…' : 'Thinking'
 

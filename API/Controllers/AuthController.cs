@@ -16,6 +16,7 @@ namespace Dot.Controllers;
 public sealed class AuthController(UserManager<IdentityUser> users, SignInManager<IdentityUser> signIn, IAntiforgery antiforgery) : ControllerBase
 {
     [AllowAnonymous]
+    // Login and registration need a token even before the browser has an authenticated session.
     [HttpGet("csrf")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public IActionResult GetCsrfToken()
@@ -63,6 +64,7 @@ public sealed class AuthController(UserManager<IdentityUser> users, SignInManage
     [ApiRateLimit(ApiRateLimitKind.Login)]
     public async Task<IActionResult> Login(Credentials credentials)
     {
+        // Use the same response for invalid credentials and locked accounts.
         var result = await signIn.PasswordSignInAsync(
             credentials.Email.Trim(), credentials.Password, isPersistent: false, lockoutOnFailure: true);
 

@@ -35,6 +35,7 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
         [EnumeratorCancellation] CancellationToken cancellationToken = default,
         string? modelId = null)
     {
+        // With ResponseHeadersRead, HttpClient's timeout ends at the headers. Cover body reads too.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.TimeoutSeconds));
         var token = timeout.Token;
@@ -71,6 +72,7 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
                 continue;
 
             var choice = frame.GetProperty("choices")[0];
+            // Groq reports the finish reason before [DONE]. Keep it until we can emit the final notice.
             reachedLimit |= ReachedCompletionLimit(choice);
             var delta = choice.GetProperty("delta");
             if (delta.TryGetProperty("reasoning", out var reasoning) &&
@@ -85,6 +87,7 @@ public sealed class GroqProvider(HttpClient httpClient, IOptions<GroqOptions> op
             }
         }
 
+        // Without [DONE], saving the partial text would make an interrupted reply look complete.
         throw new IOException("Groq stream ended before generation completed.");
     }
 

@@ -12,6 +12,10 @@ public static class ConversationContext
     // A UTF-16 code unit contributes at most three UTF-8 bytes to well-formed text.
     public const int MinimumInputBudget = MaxMessageLength * 3 + MessageOverhead;
 
+    /// <summary>
+    /// Keeps the current prompt and the most recent consecutive whole turns that fit the input budget.
+    /// Supply completed turns newest first. The provider receives messages in chronological order.
+    /// </summary>
     public static async Task<ChatRequest> BuildAsync(
         string prompt, IAsyncEnumerable<ConversationTurn> completedTurnsNewestFirst, long inputBudget,
         CancellationToken cancellationToken)
@@ -27,6 +31,7 @@ public static class ConversationContext
                 break;
 
             remaining -= turnCost;
+            // Build each pair backwards so reversing the list also puts each prompt before its answer.
             messages.Add(new ChatMessage { Role = "assistant", Content = answer });
             messages.Add(new ChatMessage { Role = "user", Content = turn.Prompt });
         }

@@ -11,6 +11,7 @@ internal sealed record ChatProviderFailure(int Status, string Title, string Deta
 
     public static ChatProviderFailure? From(Exception exception, CancellationToken cancellationToken)
     {
+        // Let caller cancellation propagate through the exception filter. Only provider timeouts map to 504.
         if (cancellationToken.IsCancellationRequested)
             return null;
 

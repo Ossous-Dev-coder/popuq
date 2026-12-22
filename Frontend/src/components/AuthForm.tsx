@@ -33,6 +33,7 @@ export function AuthForm({ expired, initiallyRegistering, onBackHome, onSignedIn
     setNotice('')
     try {
       await submitCredentials(registering ? 'register' : 'login', String(data.get('email')).trim(), String(data.get('password')))
+      // Registration creates the account without issuing a session cookie.
       if (registering) {
         switchMode(false)
         setNotice('Account created. Sign in to start chatting.')

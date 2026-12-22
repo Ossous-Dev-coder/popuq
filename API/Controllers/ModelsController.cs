@@ -15,6 +15,7 @@ public sealed class ModelsController(IOptions<GroqOptions> groqOptions) : Contro
     {
         var options = groqOptions.Value;
         var models = new Dictionary<string, string>(options.ChatModels, StringComparer.Ordinal);
+        // The default is always allowed. Preserve its display name if the catalog supplies one.
         models.TryAdd(options.Model, options.Model);
 
         return Ok(new
