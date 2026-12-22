@@ -25,6 +25,13 @@ RUN dotnet publish "./Dot.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:Use
 
 # This stage is used in production or when running from VS in regular mode (Default when not using the Debug configuration)
 FROM base AS final
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+USER $APP_UID
 WORKDIR /app
 COPY --from=publish /app/publish .
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
+    CMD test "$(curl --fail --silent --show-error --max-time 4 http://127.0.0.1:8080/health/ready)" = Healthy
 ENTRYPOINT ["dotnet", "Dot.dll"]

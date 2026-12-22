@@ -42,6 +42,11 @@ function Invoke-Api {
     return $response
 }
 
+$readiness = Invoke-Api /api/health/ready 200
+if ($readiness.Content -ne 'Healthy') {
+    throw 'The public readiness route did not report Healthy.'
+}
+
 $null = Invoke-Api /api/auth/me 401
 $anonymousConversationPath = "/api/conversations/$([guid]::NewGuid())"
 $anonymousMessage = @{ requestId = [guid]::NewGuid(); content = 'Anonymous message' }

@@ -160,3 +160,7 @@ Set `DOT_TEST_POSTGRES` to a **disposable** PostgreSQL connection string to run 
 GitHub Actions runs the API and frontend checks on pull requests to `main` and on every push to `main`, including README-only pushes. After the checks pass on a push, the workflow builds commit-tagged Docker images, pushes them to Amazon ECR, and deploys to EC2 with AWS Systems Manager. [View the workflow](.github/workflows/ci.yml)
 
 When serving Popuq behind Nginx, serve the frontend over HTTPS and proxy `/api` to ASP.NET Core on the same origin. Set `ReverseProxy__KnownProxy` to the proxy IP as seen by the API and restrict direct access to the API port. At the public edge, overwrite `X-Forwarded-For` and `X-Forwarded-Proto` with values from the incoming connection.
+
+The API exposes `/health/live` for process liveness and `/health/ready` for PostgreSQL connectivity on its private HTTP port. Readiness returns `200 Healthy` or `503 Unhealthy`. The API image uses readiness for its Docker health check, which Compose waits on during deployment. The database probe does not call Groq.
+
+Set the GitHub Actions repository variable `PUBLIC_BASE_URL` to the public HTTPS origin before deploying. After Compose reports the API healthy, the workflow checks `/api/health/ready` through Nginx over HTTPS. Preserve the `/api` prefix in the proxy and let the API service inherit the image health check.
